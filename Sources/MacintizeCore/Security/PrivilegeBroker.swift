@@ -1,3 +1,4 @@
+import CryptoKit
 import Darwin
 import Foundation
 import ServiceManagement
@@ -135,16 +136,6 @@ public actor PrivilegeBroker {
             throw PrivilegeBrokerError.runnerMissing
         }
 
-        let workDir = try SystemPaths.makePrivateTempDirectory(prefix: "priv")
-        defer { try? FileManager.default.removeItem(at: workDir) }
-
-        let requestURL = workDir.appendingPathComponent("request.json")
-        let responseURL = workDir.appendingPathComponent("response.json")
-
-        let encoded = try JSONEncoder().encode(request)
-        try encoded.write(to: requestURL, options: [.atomic])
-        chmod(requestURL.path, 0o600)
-
         let uid = getuid()
         let gid = getgid()
 
@@ -153,13 +144,37 @@ public actor PrivilegeBroker {
             return PrivilegedActionExecutor.execute(request, callerUID: 0, callerGID: 0)
         }
 
-        let shellCommand = [
-            Formatting.shellSingleQuote(runnerURL.path),
-            "--request", Formatting.shellSingleQuote(requestURL.path),
-            "--response", Formatting.shellSingleQuote(responseURL.path),
+        let encoded = try JSONEncoder().encode(request)
+        let base64 = encoded.base64EncodedString()
+
+        var workDir: URL?
+        defer {
+            if let workDir {
+                try? FileManager.default.removeItem(at: workDir)
+            }
+        }
+
+        var args: [String] = [Formatting.shellSingleQuote(runnerURL.path)]
+        if base64.utf8.count <= 262_144 {
+            args.append(contentsOf: ["--request-base64", Formatting.shellSingleQuote(base64)])
+        } else {
+            let dir = try SystemPaths.makePrivateTempDirectory(prefix: "priv")
+            workDir = dir
+            let requestURL = dir.appendingPathComponent("request.json")
+            try encoded.write(to: requestURL, options: [.atomic])
+            chmod(requestURL.path, 0o600)
+            let digest = SHA256.hash(data: encoded).map { String(format: "%02x", $0) }.joined()
+            args.append(contentsOf: [
+                "--request", Formatting.shellSingleQuote(requestURL.path),
+                "--request-sha256", Formatting.shellSingleQuote(digest)
+            ])
+        }
+        args.append(contentsOf: [
             "--caller-uid", String(uid),
             "--caller-gid", String(gid)
-        ].joined(separator: " ")
+        ])
+
+        let shellCommand = args.joined(separator: " ")
 
         let appleScript = "do shell script \(Formatting.appleScriptStringLiteral(shellCommand)) with administrator privileges with prompt \(Formatting.appleScriptStringLiteral("macintize needs administrator permission to complete this action."))"
 
@@ -173,7 +188,11 @@ public actor PrivilegeBroker {
             throw PrivilegeBrokerError.cancelledOrFailed(result.stderr.trimmingCharacters(in: .whitespacesAndNewlines))
         }
 
-        let replyData = try Data(contentsOf: responseURL)
+        guard let replyData = result.stdout.trimmingCharacters(in: .whitespacesAndNewlines).data(using: .utf8),
+              !replyData.isEmpty
+        else {
+            throw PrivilegeBrokerError.cancelledOrFailed("Privileged runner returned empty response.")
+        }
         return try JSONDecoder().decode(PrivilegedOperationResponse.self, from: replyData)
     }
 

@@ -82,6 +82,15 @@ public enum PathSafetyPolicy {
         "/usr/standalone/"
     ]
 
+    /// System autostart and privileged binary directories where individual files may be
+    /// removed (e.g. broken LaunchDaemons), but privileged restore must never write into.
+    private static let protectedPrivilegedRestorePrefixes: [String] = [
+        "/Library/LaunchDaemons/",
+        "/Library/LaunchAgents/",
+        "/Library/PrivilegedHelperTools/",
+        "/usr/local/bin/"
+    ]
+
     private static let protectedHomeSubdirectories: [String] = [
         ".ssh",
         ".gnupg",
@@ -175,6 +184,36 @@ public enum PathSafetyPolicy {
         }
 
         return URL(fileURLWithPath: normalized)
+    }
+
+    /// Validates a destination path for privileged restore from Trash.
+    /// Blocks system autostart and privileged binary directories so an unprivileged user
+    /// cannot use Trash restore as a root file-write primitive.
+    public static func validateForPrivilegedRestore(
+        destinationPath: String,
+        homeDirectory: URL = SystemPaths.homeDirectory
+    ) throws -> URL {
+        let validURL = try validateForRemoval(
+            path: destinationPath,
+            allowSymlinkToProtectedTarget: false,
+            homeDirectory: homeDirectory
+        )
+        let normalized = validURL.path
+        for prefix in protectedPrivilegedRestorePrefixes where normalized.hasPrefix(prefix) {
+            throw PathSafetyViolation.rootOrSystemPath(normalized)
+        }
+
+        let nsPath = normalized as NSString
+        let parentRaw = nsPath.deletingLastPathComponent
+        let fileName = nsPath.lastPathComponent
+        if let parentReal = realPathIfExists(parentRaw) {
+            let canonicalViaParent = normalizePath((parentReal as NSString).appendingPathComponent(fileName))
+            for prefix in protectedPrivilegedRestorePrefixes where canonicalViaParent.hasPrefix(prefix) {
+                throw PathSafetyViolation.rootOrSystemPath(canonicalViaParent)
+            }
+        }
+
+        return validURL
     }
 
     public static func isValidForRemoval(

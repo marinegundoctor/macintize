@@ -227,10 +227,21 @@ public enum MachOThinner {
             )
         }
 
+        let bundleRealPath = PathSafetyPolicy.normalizePath(bundleURL.resolvingSymlinksInPath().path)
         var candidates: [URL] = []
         while let item = fullEnumerator.nextObject() as? URL {
-            let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .fileSizeKey])
-            guard values?.isRegularFile == true, values?.isSymbolicLink != true else {
+            let values = try? item.resourceValues(forKeys: [.isRegularFileKey, .isSymbolicLinkKey, .isDirectoryKey, .fileSizeKey])
+            if values?.isSymbolicLink == true {
+                if values?.isDirectory == true {
+                    fullEnumerator.skipDescendants()
+                }
+                continue
+            }
+            guard values?.isRegularFile == true else {
+                continue
+            }
+            let resolved = PathSafetyPolicy.normalizePath(item.resolvingSymlinksInPath().path)
+            guard resolved.hasPrefix(bundleRealPath + "/") else {
                 continue
             }
             // Skip tiny files and non-binary data extensions quickly before reading header bytes

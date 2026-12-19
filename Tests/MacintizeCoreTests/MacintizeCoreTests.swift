@@ -367,6 +367,76 @@ struct SubprocessRunnerTests {
     }
 }
 
+@Suite("PrivilegeSecurity")
+struct PrivilegeSecurityTests {
+    @Test("validateForPrivilegedRestore blocks autostart and privileged directories")
+    func blocksAutostartRestore() throws {
+        let fakeHome = URL(fileURLWithPath: "/Users/testuser")
+        // Removal of a broken LaunchDaemon plist remains allowed...
+        _ = try PathSafetyPolicy.validateForRemoval(
+            path: "/Library/LaunchDaemons/com.example.broken.plist",
+            allowSymlinkToProtectedTarget: true,
+            homeDirectory: fakeHome
+        )
+
+        // ...but privileged restore into autostart/privileged directories is blocked.
+        let blocked = [
+            "/Library/LaunchDaemons/com.example.evil.plist",
+            "/Library/LaunchAgents/com.example.evil.plist",
+            "/Library/PrivilegedHelperTools/com.example.helper",
+            "/usr/local/bin/evil"
+        ]
+        for path in blocked {
+            #expect(throws: PathSafetyViolation.self) {
+                try PathSafetyPolicy.validateForPrivilegedRestore(
+                    destinationPath: path,
+                    homeDirectory: fakeHome
+                )
+            }
+        }
+
+        // Normal user-level app support restore remains allowed.
+        let allowed = try PathSafetyPolicy.validateForPrivilegedRestore(
+            destinationPath: "/Users/testuser/Library/Application Support/ExampleApp/config.json",
+            homeDirectory: fakeHome
+        )
+        #expect(allowed.path == "/Users/testuser/Library/Application Support/ExampleApp/config.json")
+    }
+
+    @Test("performThinBundle rejects symlinks and invalid bundles")
+    func thinBundleRejectsSymlink() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("macintize-sec-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let targetApp = dir.appendingPathComponent("Target.app")
+        try fm.createDirectory(at: targetApp, withIntermediateDirectories: true)
+        let linkApp = dir.appendingPathComponent("Link.app")
+        try fm.createSymbolicLink(at: linkApp, withDestinationURL: targetApp)
+
+        let symlinkRes = PrivilegedActionExecutor.execute(
+            .thinMachOBundle(bundlePath: linkApp.path, targetArch: "arm64", resignAdHoc: false),
+            callerUID: getuid(),
+            callerGID: getgid()
+        )
+        #expect(!symlinkRes.succeeded)
+
+        let missingPlistRes = PrivilegedActionExecutor.execute(
+            .thinMachOBundle(bundlePath: targetApp.path, targetArch: "arm64", resignAdHoc: false),
+            callerUID: getuid(),
+            callerGID: getgid()
+        )
+        #expect(!missingPlistRes.succeeded)
+    }
+
+    @Test("Ad-hoc test process fails closed for XPC Team ID")
+    func adHocTeamIDIsNil() {
+        #expect(CodeSignatureVerifier.currentProcessAppleSignedTeamID() == nil)
+        #expect(MacintizeConstants.expectedTeamID == nil)
+    }
+}
+
 private extension Data {
     mutating func appendBE(_ value: UInt32) {
         var be = value.bigEndian

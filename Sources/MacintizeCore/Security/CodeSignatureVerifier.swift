@@ -47,6 +47,47 @@ public enum CodeSignatureVerifier {
         return status == errSecSuccess
     }
 
+    /// Returns the Apple-anchored signing Team ID of the currently running executable,
+    /// or `nil` for unsigned / ad-hoc builds (so XPC fails closed locally).
+    public static func currentProcessAppleSignedTeamID() -> String? {
+        var selfCode: SecCode?
+        guard SecCodeCopySelf([], &selfCode) == errSecSuccess, let selfCode else {
+            return nil
+        }
+
+        var anchorReq: SecRequirement?
+        guard SecRequirementCreateWithString("anchor apple generic" as CFString, [], &anchorReq) == errSecSuccess,
+              let anchorReq
+        else {
+            return nil
+        }
+
+        let flags = SecCSFlags(rawValue: kSecCSStrictValidate)
+        guard SecCodeCheckValidity(selfCode, flags, anchorReq) == errSecSuccess else {
+            return nil
+        }
+
+        var staticCode: SecStaticCode?
+        guard SecCodeCopyStaticCode(selfCode, [], &staticCode) == errSecSuccess, let staticCode else {
+            return nil
+        }
+
+        var infoCF: CFDictionary?
+        guard SecCodeCopySigningInformation(
+            staticCode,
+            SecCSFlags(rawValue: kSecCSSigningInformation),
+            &infoCF
+        ) == errSecSuccess,
+              let info = infoCF as? [String: Any],
+              let teamID = info[kSecCodeInfoTeamIdentifier as String] as? String
+        else {
+            return nil
+        }
+
+        let trimmed = teamID.trimmingCharacters(in: .whitespacesAndNewlines)
+        return trimmed.isEmpty ? nil : trimmed
+    }
+
     /// Reads embedded code-signing entitlements from an app bundle using Security.framework (no subprocess).
     public static func readEntitlements(at appURL: URL) -> [String: Any] {
         var staticCode: SecStaticCode?

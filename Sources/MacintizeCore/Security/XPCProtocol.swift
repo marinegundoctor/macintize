@@ -56,7 +56,7 @@ public enum PrivilegedActionExecutor {
                 return try performRestore(pairs: pairs, batchDirectory: batchDirectory, uid: callerUID, gid: callerGID)
 
             case let .thinMachOBundle(bundlePath, targetArch, resignAdHoc):
-                return try performThinBundle(bundlePath: bundlePath, targetArch: targetArch, resignAdHoc: resignAdHoc)
+                return try performThinBundle(bundlePath: bundlePath, targetArch: targetArch, resignAdHoc: resignAdHoc, uid: callerUID)
 
             case let .forgetPackageReceipt(packageID):
                 return try performForgetReceipt(packageID: packageID)
@@ -72,11 +72,18 @@ public enum PrivilegedActionExecutor {
         }
     }
 
-    private static func homeDirectory(forUID uid: uid_t) -> URL {
-        if let pw = getpwuid(uid), let dir = pw.pointee.pw_dir {
-            return URL(fileURLWithPath: String(cString: dir), isDirectory: true)
+    private static func validatedHomeDirectory(forUID uid: uid_t) throws -> URL {
+        if uid == 0 {
+            return SystemPaths.homeDirectory
         }
-        return SystemPaths.homeDirectory
+        guard let pw = getpwuid(uid), let dirPtr = pw.pointee.pw_dir else {
+            throw PathSafetyViolation.rootOrSystemPath("Unknown caller UID \(uid).")
+        }
+        let dir = PathSafetyPolicy.normalizePath(String(cString: dirPtr))
+        guard dir != "/", FileManager.default.fileExists(atPath: dir) else {
+            throw PathSafetyViolation.rootOrSystemPath("Invalid home directory for UID \(uid).")
+        }
+        return URL(fileURLWithPath: dir, isDirectory: true)
     }
 
     private static func performTrash(
@@ -86,7 +93,7 @@ public enum PrivilegedActionExecutor {
         gid: gid_t
     ) throws -> PrivilegedOperationResponse {
         let fm = FileManager.default
-        let callerHome = homeDirectory(forUID: uid)
+        let callerHome = try validatedHomeDirectory(forUID: uid)
         let allowedTrashRoot = PathSafetyPolicy.normalizePath(
             callerHome.appendingPathComponent(".Trash").path
         )
@@ -143,7 +150,7 @@ public enum PrivilegedActionExecutor {
         gid: gid_t
     ) throws -> PrivilegedOperationResponse {
         let fm = FileManager.default
-        let callerHome = homeDirectory(forUID: uid)
+        let callerHome = try validatedHomeDirectory(forUID: uid)
         let allowedTrashRoot = PathSafetyPolicy.normalizePath(
             callerHome.appendingPathComponent(".Trash").path
         )
@@ -157,9 +164,8 @@ public enum PrivilegedActionExecutor {
                 errors.append("Restore source must be inside user's .Trash: \(pair.source)")
                 continue
             }
-            let dst = try PathSafetyPolicy.validateForRemoval(
-                path: pair.destination,
-                allowSymlinkToProtectedTarget: true,
+            let dst = try PathSafetyPolicy.validateForPrivilegedRestore(
+                destinationPath: pair.destination,
                 homeDirectory: callerHome
             )
             guard fm.fileExists(atPath: srcNormalized) else {
@@ -204,18 +210,46 @@ public enum PrivilegedActionExecutor {
     private static func performThinBundle(
         bundlePath: String,
         targetArch: String,
-        resignAdHoc: Bool
+        resignAdHoc: Bool,
+        uid: uid_t
     ) throws -> PrivilegedOperationResponse {
-        let validURL = try PathSafetyPolicy.validateForRemoval(path: bundlePath)
+        let callerHome = try validatedHomeDirectory(forUID: uid)
+        let validURL = try PathSafetyPolicy.validateForRemoval(
+            path: bundlePath,
+            allowSymlinkToProtectedTarget: false,
+            homeDirectory: callerHome
+        )
         guard validURL.pathExtension.lowercased() == "app" else {
             return PrivilegedOperationResponse(succeeded: false, message: "Target must be a .app bundle.")
         }
+
+        var sb = stat()
+        guard lstat(validURL.path, &sb) == 0, (sb.st_mode & S_IFMT) == S_IFDIR else {
+            return PrivilegedOperationResponse(succeeded: false, message: "Target must be a real .app directory, not a symlink.")
+        }
+
+        let resolvedBundle = validURL.resolvingSymlinksInPath()
+        if geteuid() == 0 {
+            let userApps = PathSafetyPolicy.normalizePath(callerHome.appendingPathComponent("Applications").path) + "/"
+            guard resolvedBundle.path.hasPrefix("/Applications/") || resolvedBundle.path.hasPrefix(userApps) else {
+                return PrivilegedOperationResponse(
+                    succeeded: false,
+                    message: "Privileged thinning is restricted to /Applications and ~/Applications."
+                )
+            }
+        }
+
+        let infoPlist = resolvedBundle.appendingPathComponent("Contents/Info.plist")
+        guard FileManager.default.fileExists(atPath: infoPlist.path) else {
+            return PrivilegedOperationResponse(succeeded: false, message: "Target is missing Contents/Info.plist.")
+        }
+
         guard let arch = MachOArchitecture(rawValue: targetArch), arch == .arm64 || arch == .x86_64 else {
             return PrivilegedOperationResponse(succeeded: false, message: "Unsupported target architecture: \(targetArch)")
         }
 
         let report = try MachOThinner.thinBundle(
-            at: validURL,
+            at: resolvedBundle,
             keepArchitecture: arch,
             dryRun: false,
             resignAdHoc: resignAdHoc

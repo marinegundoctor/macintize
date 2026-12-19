@@ -16,16 +16,18 @@ public enum MacintizeConstants {
     public static let urlScheme = "macintize"
     public static let repositoryURL = URL(string: "https://github.com/marinegundoctor/macintize")!
 
-    /// Set at compile time via `MACINTIZE_TEAM_ID` or updated when switching to Developer ID signing.
+    /// Automatically derived from the running binary's Apple-anchored signature (works in both
+    /// `macintize.app` and `MacintizeHelper`), or `nil` on local ad-hoc builds.
     public static let expectedTeamID: String? = {
+        if let signedTeamID = CodeSignatureVerifier.currentProcessAppleSignedTeamID() {
+            return signedTeamID
+        }
         #if MACINTIZE_DEVELOPER_ID
         if let team = Bundle.main.object(forInfoDictionaryKey: "MacintizeTeamID") as? String,
            !team.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty {
             return team.trimmingCharacters(in: .whitespacesAndNewlines)
         }
-        return nil
-        #else
-        return nil
         #endif
+        return nil
     }()
 }
