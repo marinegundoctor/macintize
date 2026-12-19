@@ -9,107 +9,124 @@ struct ApplicationsView: View {
     @State private var isDropTargeted = false
 
     var body: some View {
-        HSplitView {
-            // Left: App catalog
-            VStack(spacing: 0) {
-                HStack(spacing: 8) {
-                    Picker("Filter", selection: $model.appFilter) {
-                        ForEach(AppFilter.allCases) { f in
-                            Text(f.rawValue).tag(f)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 120)
-
-                    Picker("Sort", selection: $model.appSort) {
-                        ForEach(AppSort.allCases) { s in
-                            Text(s.rawValue).tag(s)
-                        }
-                    }
-                    .labelsHidden()
-                    .frame(width: 115)
-
-                    Spacer()
-
-                    Button {
-                        model.showGridView.toggle()
-                    } label: {
-                        Image(systemName: model.showGridView ? "list.bullet" : "square.grid.2x2")
-                    }
-                    .help("Toggle List / Grid")
-
-                    Button {
-                        Task { await model.refreshApps() }
-                    } label: {
-                        Image(systemName: "arrow.clockwise")
-                    }
-                    .help("Refresh Applications")
+        VStack(spacing: 0) {
+            SectionHeaderView(
+                title: "Installed Applications",
+                subtitle: "Select an app or drag any .app bundle here to inspect its preferences, caches, containers, and launch helpers.",
+                helpText: "macintize scans /Applications, /Applications/Setapp, and ~/Applications, then matches related files using bundle IDs, App Group entitlements, and sandbox container metadata."
+            ) {
+                Button {
+                    model.showGridView.toggle()
+                } label: {
+                    Image(systemName: model.showGridView ? "list.bullet" : "square.grid.2x2")
                 }
-                .padding(10)
+                .help("Switch between list and grid views")
 
-                Divider()
+                Button {
+                    Task { await model.refreshApps() }
+                } label: {
+                    Label("Refresh", systemImage: "arrow.clockwise")
+                }
+                .help("Re-scan installed applications")
+            }
 
-                if model.isLoadingApps && model.apps.isEmpty {
-                    ProgressView("Scanning installed applications…")
-                        .frame(maxWidth: .infinity, maxHeight: .infinity)
-                } else if model.showGridView {
-                    ScrollView {
-                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 12)], spacing: 12) {
-                            ForEach(model.filteredApps) { app in
-                                AppGridTile(app: app, isSelected: model.selectedApp?.id == app.id)
-                                    .onTapGesture {
-                                        model.inspectApp(app)
-                                    }
+            Divider()
+
+            HSplitView {
+                // Left: App catalog
+                VStack(spacing: 0) {
+                    HStack(spacing: 8) {
+                        Picker("Filter", selection: $model.appFilter) {
+                            ForEach(AppFilter.allCases) { f in
+                                Text(f.rawValue).tag(f)
                             }
                         }
-                        .padding(12)
-                    }
-                } else {
-                    List(model.filteredApps, selection: Binding(
-                        get: { model.selectedApp?.id },
-                        set: { id in
-                            if let id, let app = model.apps.first(where: { $0.id == id }) {
-                                model.inspectApp(app)
+                        .labelsHidden()
+                        .frame(width: 135)
+                        .help("Filter applications by architecture, install source, or running state")
+
+                        Picker("Sort", selection: $model.appSort) {
+                            ForEach(AppSort.allCases) { s in
+                                Text(s.rawValue).tag(s)
                             }
                         }
-                    )) { app in
-                        AppRowView(app: app)
-                            .tag(app.id)
-                    }
-                    .listStyle(.inset)
-                }
-            }
-            .frame(minWidth: 320, idealWidth: 390, maxWidth: 520)
-            .searchable(text: $model.appSearchText, prompt: "Filter apps or bundle IDs")
-            .overlay {
-                if isDropTargeted {
-                    RoundedRectangle(cornerRadius: 12)
-                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6]))
-                        .background(Color.accentColor.opacity(0.08))
-                        .overlay {
-                            Label("Drop .app to Inspect", systemImage: "arrow.down.app")
-                                .font(.headline)
-                        }
-                        .padding(8)
-                }
-            }
-            .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
-                handleDrop(providers)
-            }
+                        .labelsHidden()
+                        .frame(width: 120)
+                        .help("Sort applications by name, disk size, or architecture")
 
-            // Right: Inspector
-            Group {
-                if let app = model.selectedApp {
-                    AppInspectorView(app: app, model: model, confirmUninstall: $confirmUninstall)
-                } else {
-                    ContentUnavailableView(
-                        "Select an Application",
-                        systemImage: "app.badge.checkmark",
-                        description: Text("Choose an installed app or drag any .app bundle here to inspect its related files.")
-                    )
+                        Spacer()
+
+                        Text("\(model.filteredApps.count)")
+                            .font(.caption.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                            .help("Number of matching applications")
+                    }
+                    .padding(10)
+
+                    Divider()
+
+                    if model.isLoadingApps && model.apps.isEmpty {
+                        ProgressView("Scanning installed applications…")
+                            .frame(maxWidth: .infinity, maxHeight: .infinity)
+                    } else if model.showGridView {
+                        ScrollView {
+                            LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 12)], spacing: 12) {
+                                ForEach(model.filteredApps) { app in
+                                    AppGridTile(app: app, isSelected: model.selectedApp?.id == app.id)
+                                        .onTapGesture {
+                                            model.inspectApp(app)
+                                        }
+                                }
+                            }
+                            .padding(12)
+                        }
+                    } else {
+                        List(model.filteredApps, selection: Binding(
+                            get: { model.selectedApp?.id },
+                            set: { id in
+                                if let id, let app = model.apps.first(where: { $0.id == id }) {
+                                    model.inspectApp(app)
+                                }
+                            }
+                        )) { app in
+                            AppRowView(app: app)
+                                .tag(app.id)
+                        }
+                        .listStyle(.inset)
+                    }
                 }
+                .frame(minWidth: 320, idealWidth: 390, maxWidth: 520)
+                .searchable(text: $model.appSearchText, prompt: "Filter apps or bundle IDs")
+                .overlay {
+                    if isDropTargeted {
+                        RoundedRectangle(cornerRadius: 12)
+                            .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6]))
+                            .background(Color.accentColor.opacity(0.08))
+                            .overlay {
+                                Label("Drop .app to Inspect", systemImage: "arrow.down.app")
+                                    .font(.headline)
+                            }
+                            .padding(8)
+                    }
+                }
+                .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                    handleDrop(providers)
+                }
+
+                // Right: Inspector
+                Group {
+                    if let app = model.selectedApp {
+                        AppInspectorView(app: app, model: model, confirmUninstall: $confirmUninstall)
+                    } else {
+                        ContentUnavailableView(
+                            "Select an Application",
+                            systemImage: "app.badge.checkmark",
+                            description: Text("Choose an installed app or drag any .app bundle here to inspect its related files.")
+                        )
+                    }
+                }
+                .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
             }
-            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
         }
         .confirmationDialog(
             "Move \(model.selectedArtifactIDs.count) item(s) to Trash?",
@@ -242,21 +259,32 @@ private struct AppInspectorView: View {
                 } label: {
                     Label("Finder", systemImage: "folder")
                 }
+                .help("Reveal application bundle in Finder")
             }
             .padding(16)
 
-            // Sensitivity controls
-            HStack(spacing: 12) {
+            // Match mode controls
+            HStack(spacing: 8) {
                 Text("Match mode:")
                     .font(.callout)
                     .foregroundStyle(.secondary)
-                Picker("Sensitivity", selection: $model.sensitivity) {
+                    .fixedSize()
+
+                HelpInfoButton(text: """
+                Strict: Exact bundle ID, sandbox container metadata, and App Group entitlements only.
+                Balanced: Also matches exact app names (4+ chars) in standard Library folders.
+                Deep: Adds vendor/product prefix heuristics (unchecked by default for safety).
+                """)
+
+                Picker("", selection: $model.sensitivity) {
                     ForEach(ScanSensitivity.allCases) { s in
                         Text(s.displayName).tag(s)
                     }
                 }
+                .labelsHidden()
                 .pickerStyle(.segmented)
-                .frame(width: 240)
+                .frame(width: 220)
+                .help(model.sensitivity.summary)
                 .onChange(of: model.sensitivity) { _, _ in
                     model.inspectApp(app)
                 }
@@ -267,10 +295,13 @@ private struct AppInspectorView: View {
                     model.selectedArtifactIDs = Set(model.relatedArtifacts.map(\.id))
                 }
                 .buttonStyle(.borderless)
+                .help("Select every discovered file and folder")
+
                 Button("Select None") {
                     model.selectedArtifactIDs.removeAll()
                 }
                 .buttonStyle(.borderless)
+                .help("Deselect all discovered items")
             }
             .padding(.horizontal, 16)
             .padding(.bottom, 10)
@@ -330,6 +361,7 @@ private struct AppInspectorView: View {
                             Image(systemName: "magnifyingglass.circle")
                         }
                         .buttonStyle(.borderless)
+                        .help("Reveal in Finder")
                     }
                     .padding(.vertical, 3)
                 }
@@ -346,10 +378,11 @@ private struct AppInspectorView: View {
                 Spacer()
                 if app.architecture == .universal {
                     Button {
-                        Task { await model.thinApp(app) }
+                        Task { _ = await model.thinApp(app) }
                     } label: {
                         Label("Thin to Apple Silicon", systemImage: "cpu")
                     }
+                    .help("Strip Intel x86_64 slices from this app bundle")
                 }
                 Button(role: .destructive) {
                     confirmUninstall = true
@@ -359,6 +392,7 @@ private struct AppInspectorView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
                 .disabled(model.selectedArtifactIDs.isEmpty)
+                .help("Move selected items to Trash (recorded in Undo History)")
             }
             .padding(14)
         }

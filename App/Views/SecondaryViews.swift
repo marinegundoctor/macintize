@@ -12,21 +12,17 @@ struct OrphansView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Orphaned Library Files")
-                        .font(.headline)
-                    Text("Compares user Library folders against all installed system and user apps before listing leftovers.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
-                }
-                Spacer()
+            SectionHeaderView(
+                title: "Orphaned Library Files",
+                subtitle: "Compares user Library folders against all installed system and user apps before listing leftovers.",
+                helpText: "Orphaned Files checks Application Support, Caches, Containers, Preferences, Saved Application State, HTTPStorages, and LaunchAgents for reverse-DNS entries with no matching installed app."
+            ) {
                 Button("Scan Now") {
                     Task { await model.scanOrphans() }
                 }
                 .disabled(model.isScanningOrphans)
+                .help("Scan user Library directories for orphaned app files")
             }
-            .padding(16)
             Divider()
 
             if model.isScanningOrphans {
@@ -80,6 +76,7 @@ struct OrphansView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
                 .disabled(model.selectedOrphanIDs.isEmpty)
+                .help("Move checked orphaned items to Trash")
             }
             .padding(14)
         }
@@ -94,24 +91,33 @@ struct OrphansView: View {
 
 struct ThinnerView: View {
     @Bindable var model: AppViewModel
+    @State private var showBatchConfirmSheet = false
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                VStack(alignment: .leading) {
-                    Text("Universal Binary Thinner")
-                        .font(.headline)
-                    Text("Streams out unused architecture slices and keeps \(MachOThinner.nativeArchitecture().displayName) only.")
-                        .font(.caption)
-                        .foregroundStyle(.secondary)
+            SectionHeaderView(
+                title: "Universal Binary Thinner",
+                subtitle: "Streams out unused architecture slices and keeps \(MachOThinner.nativeArchitecture().displayName) only. Run Dry Run first to unlock multi-select.",
+                helpText: "Universal apps contain both Apple Silicon (arm64) and Intel (x86_64) machine code. Dry Run safely measures potential space savings without modifying any files, and unlocks batch selection."
+            ) {
+                HStack(spacing: 8) {
+                    Toggle("Ad-hoc re-sign after thinning", isOn: $model.resignAfterThin)
+                        .help("Re-applies an ad-hoc code signature (`codesign --force --deep --sign -`) after stripping slices. Useful for apps that validate their bundle seal locally.")
+                    HelpInfoButton(text: "Re-signing strips Apple/Developer ID notarization and replaces it with a local ad-hoc signature. Leave off unless an app refuses to launch after thinning.")
                 }
-                Spacer()
-                Toggle("Ad-hoc re-sign after thinning", isOn: $model.resignAfterThin)
+
+                Button("Dry Run All") {
+                    Task { await model.dryRunAllUniversalApps() }
+                }
+                .disabled(model.isThinning || model.isDryRunningAll || model.universalApps.isEmpty)
+                .help("Estimate savings for every Universal app without modifying any files")
             }
-            .padding(16)
             Divider()
 
-            if model.universalApps.isEmpty {
+            if model.isDryRunningAll {
+                ProgressView("Calculating projected savings across Universal apps…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.universalApps.isEmpty {
                 ContentUnavailableView(
                     "No Universal Apps Found",
                     systemImage: "cpu",
@@ -119,16 +125,34 @@ struct ThinnerView: View {
                 )
             } else {
                 List(model.universalApps) { app in
+                    let report = model.thinnerReports[app.id]
+                    let canSelect = (report != nil && (report?.bytesSaved ?? 0) > 0)
                     HStack(spacing: 12) {
+                        Toggle("", isOn: Binding(
+                            get: { model.selectedThinnerIDs.contains(app.id) },
+                            set: { on in
+                                if on {
+                                    model.selectedThinnerIDs.insert(app.id)
+                                } else {
+                                    model.selectedThinnerIDs.remove(app.id)
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+                        .disabled(!canSelect || model.isThinning)
+                        .help(canSelect
+                              ? "Include \(app.name) in batch thinning"
+                              : "Run Dry Run first to unlock selection for \(app.name)")
+
                         AppIconImage(bundleURL: app.bundleURL, size: 32)
                         VStack(alignment: .leading, spacing: 2) {
                             Text(app.name).fontWeight(.medium)
-                            if let report = model.thinnerReports[app.id] {
+                            if let report {
                                 Text("\(report.dryRun ? "Estimated savings" : "Saved"): \(Formatting.byteString(report.bytesSaved)) (\(report.thinnedBinaryCount) binary(s))")
                                     .font(.caption)
-                                    .foregroundStyle(.green)
+                                    .foregroundStyle(report.bytesSaved > 0 ? .green : .secondary)
                             } else {
-                                Text(Formatting.byteString(app.sizeBytes))
+                                Text("\(Formatting.byteString(app.sizeBytes)) · Run Dry Run to enable batch select")
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                             }
@@ -138,16 +162,71 @@ struct ThinnerView: View {
                             Task { await model.dryRunThin(app) }
                         }
                         .disabled(model.isThinning)
+                        .help("Measure potential savings without changing files")
+
                         Button("Thin") {
-                            Task { await model.thinApp(app) }
+                            Task { _ = await model.thinApp(app) }
                         }
                         .buttonStyle(.borderedProminent)
                         .disabled(model.isThinning)
+                        .help("Strip unused slices from \(app.name) now")
                     }
                     .padding(.vertical, 4)
                 }
                 .listStyle(.inset)
             }
+
+            Divider()
+            HStack {
+                Text("\(model.selectedThinnerApps.count) selected · Projected savings: \(Formatting.byteString(model.projectedSelectedThinSavings))")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button {
+                    showBatchConfirmSheet = true
+                } label: {
+                    Label("Thin Selected (\(model.selectedThinnerApps.count))", systemImage: "cpu")
+                }
+                .buttonStyle(.borderedProminent)
+                .disabled(model.selectedThinnerApps.isEmpty || model.isThinning)
+                .help("Review and thin all checked Universal apps")
+            }
+            .padding(14)
+        }
+        .sheet(isPresented: $showBatchConfirmSheet) {
+            VStack(alignment: .leading, spacing: 12) {
+                Text("Confirm Batch Thinning")
+                    .font(.title3.weight(.semibold))
+                Text("The following \(model.selectedThinnerApps.count) application(s) will be thinned to \(MachOThinner.nativeArchitecture().displayName), freeing an estimated \(Formatting.byteString(model.projectedSelectedThinSavings)):")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+
+                List(model.selectedThinnerApps) { app in
+                    HStack {
+                        AppIconImage(bundleURL: app.bundleURL, size: 22)
+                        Text(app.name)
+                        Spacer()
+                        Text(Formatting.byteString(model.thinnerReports[app.id]?.bytesSaved ?? 0))
+                            .foregroundStyle(.green)
+                            .monospacedDigit()
+                    }
+                }
+                .frame(minHeight: 200)
+
+                HStack {
+                    Spacer()
+                    Button("Cancel") { showBatchConfirmSheet = false }
+                        .keyboardShortcut(.cancelAction)
+                    Button("Thin \(model.selectedThinnerApps.count) App(s)") {
+                        showBatchConfirmSheet = false
+                        Task { await model.thinSelectedApps() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .keyboardShortcut(.defaultAction)
+                }
+            }
+            .padding(18)
+            .frame(minWidth: 480, minHeight: 360)
         }
     }
 }
@@ -161,16 +240,17 @@ struct DevCachesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Developer Caches")
-                    .font(.headline)
-                Spacer()
+            SectionHeaderView(
+                title: "Developer & Build Caches",
+                subtitle: "Finds safe-to-rebuild caches for Xcode, SwiftPM, CocoaPods, npm, pnpm, Yarn, Bun, Cargo, Go, pip, uv, Gradle, and Homebrew.",
+                helpText: "Developer caches can grow to tens of gigabytes. Moving them to Trash frees space safely; your build tools will regenerate them on demand."
+            ) {
                 Button("Scan") {
                     Task { await model.scanDevCaches() }
                 }
                 .disabled(model.isScanningCaches)
+                .help("Re-measure developer cache directories")
             }
-            .padding(16)
             Divider()
 
             if model.isScanningCaches {
@@ -211,6 +291,7 @@ struct DevCachesView: View {
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
                 .disabled(model.selectedCacheIDs.isEmpty)
+                .help("Move selected developer caches to Trash")
             }
             .padding(14)
         }
@@ -227,14 +308,22 @@ struct LaunchServicesView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Toggle("Missing target only", isOn: $model.showBrokenServicesOnly)
-                Spacer()
+            SectionHeaderView(
+                title: "Launch Agents & Daemons",
+                subtitle: "Inspects background services in ~/Library/LaunchAgents, /Library/LaunchAgents, and /Library/LaunchDaemons.",
+                helpText: "Background plists marked 'Missing Binary' point to an executable that no longer exists on disk and can usually be safely unloaded and trashed."
+            ) {
+                HStack(spacing: 8) {
+                    Toggle("Missing target only", isOn: $model.showBrokenServicesOnly)
+                        .help("Show only launch plists whose target executable path no longer exists on disk.")
+                    HelpInfoButton(text: "Filters the list to broken background services left behind by deleted apps.")
+                }
                 Button("Refresh") {
                     Task { await model.scanLaunchServices() }
                 }
+                .disabled(model.isScanningServices)
+                .help("Re-scan LaunchAgents and LaunchDaemons")
             }
-            .padding(16)
             Divider()
 
             if model.isScanningServices {
@@ -263,6 +352,7 @@ struct LaunchServicesView: View {
                         Button("Remove", role: .destructive) {
                             Task { await model.removeLaunchService(item) }
                         }
+                        .help("Boot out this service via launchctl and move its plist to Trash")
                     }
                     .padding(.vertical, 2)
                 }
@@ -283,15 +373,17 @@ struct ReceiptsView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Text("Third-Party Installer Receipts (pkgutil)")
-                    .font(.headline)
-                Spacer()
+            SectionHeaderView(
+                title: "Third-Party Installer Receipts",
+                subtitle: "Reads /private/var/db/receipts to inspect files installed by .pkg installers and optionally forget stale receipts.",
+                helpText: "Forgetting a receipt removes its macOS pkgutil database entry without deleting the installed files themselves."
+            ) {
                 Button("Refresh") {
                     Task { await model.scanReceipts() }
                 }
+                .disabled(model.isScanningReceipts)
+                .help("Reload third-party installer receipts")
             }
-            .padding(16)
             Divider()
 
             if model.isScanningReceipts {
@@ -315,9 +407,11 @@ struct ReceiptsView: View {
                                 showSheet = true
                             }
                         }
+                        .help("List all files recorded by this package receipt")
                         Button("Forget", role: .destructive) {
                             Task { await model.forgetReceipt(receipt) }
                         }
+                        .help("Run `pkgutil --forget` (requires administrator permission)")
                     }
                 }
                 .listStyle(.inset)
@@ -352,21 +446,33 @@ struct HomebrewView: View {
 
     var body: some View {
         VStack(spacing: 0) {
-            HStack {
-                Toggle("Outdated only", isOn: $model.brewOutdatedOnly)
-                Toggle("Daily Auto-Update Agent", isOn: Binding(
-                    get: { model.brewAutoUpdateEnabled },
-                    set: { on in Task { await model.toggleBrewAutoUpdate(on) } }
-                ))
-                Spacer()
+            SectionHeaderView(
+                title: "Homebrew Packages & Casks",
+                subtitle: "Manage installed formulae and casks, upgrade outdated packages, clean caches, or schedule daily updates.",
+                helpText: "Uses your local Homebrew installation directly (`brew info --json=v2 --installed`) without shell interpolation."
+            ) {
+                HStack(spacing: 12) {
+                    Toggle("Outdated only", isOn: $model.brewOutdatedOnly)
+                        .help("Show only Homebrew packages that have a newer version available.")
+                    Toggle("Daily Auto-Update Agent", isOn: Binding(
+                        get: { model.brewAutoUpdateEnabled },
+                        set: { on in Task { await model.toggleBrewAutoUpdate(on) } }
+                    ))
+                    .help("Installs a user LaunchAgent (com.margun.macintize.brew-autoupdate) to run `brew upgrade` daily at 09:00 and log to ~/Library/Logs/macintize/brew-autoupdate.log.")
+                }
+
                 Button("Cleanup") {
                     Task { await model.runBrewCleanup() }
                 }
+                .disabled(model.isLoadingBrew)
+                .help("Run `brew cleanup --prune=all` to remove old downloads and versions")
+
                 Button("Refresh") {
                     Task { await model.loadBrewPackages() }
                 }
+                .disabled(model.isLoadingBrew)
+                .help("Reload installed Homebrew packages")
             }
-            .padding(16)
             Divider()
 
             if HomebrewEngine.brewExecutable() == nil {
@@ -395,10 +501,12 @@ struct HomebrewView: View {
                             Button("Upgrade") {
                                 Task { await model.upgradeBrewPackage(pkg) }
                             }
+                            .help("Upgrade \(pkg.name) via Homebrew")
                         }
                         Button("Uninstall", role: .destructive) {
                             Task { await model.uninstallBrewPackage(pkg) }
                         }
+                        .help("Uninstall \(pkg.name) via Homebrew")
                     }
                 }
                 .listStyle(.inset)
@@ -416,7 +524,14 @@ struct UndoHistoryView: View {
     @Bindable var model: AppViewModel
 
     var body: some View {
-        Group {
+        VStack(spacing: 0) {
+            SectionHeaderView(
+                title: "Trash & Restore Ledger",
+                subtitle: "Every batch moved to Trash by macintize is logged here so you can restore files to their original paths.",
+                helpText: "Batches remain restorable as long as the files have not been emptied from your macOS Trash."
+            )
+            Divider()
+
             if model.undoLedger.isEmpty {
                 ContentUnavailableView(
                     "Undo History Is Empty",
@@ -437,6 +552,7 @@ struct UndoHistoryView: View {
                             Task { await model.restoreBatch(batch) }
                         }
                         .buttonStyle(.borderedProminent)
+                        .help("Move all items in this batch back to their original locations")
                     }
                     .padding(.vertical, 4)
                 }
@@ -446,5 +562,124 @@ struct UndoHistoryView: View {
         .onAppear {
             model.reloadUndoLedger()
         }
+    }
+}
+
+struct StatisticsView: View {
+    @Bindable var model: AppViewModel
+    @State private var confirmClear = false
+
+    private var summary: SavingsSummary { model.savingsSummary }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            SectionHeaderView(
+                title: "Cleaning & Space Savings History",
+                subtitle: "Tracks disk space freed across app uninstalls, orphan sweeps, developer caches, and Universal binary thinning.",
+                helpText: "Stored locally in ~/Library/Application Support/com.margun.macintize/savings-history.json."
+            ) {
+                Button("Clear History", role: .destructive) {
+                    confirmClear = true
+                }
+                .disabled(model.savingsEvents.isEmpty)
+                .help("Delete all recorded historical savings entries")
+            }
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 18) {
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
+                        StatSummaryCard(title: "Today", value: Formatting.byteString(summary.todayBytes), subtitle: "Session: \(Formatting.byteString(model.sessionBytesSaved))")
+                        StatSummaryCard(title: "Last 7 Days", value: Formatting.byteString(summary.weekBytes), subtitle: "Rolling week")
+                        StatSummaryCard(title: "Last 30 Days", value: Formatting.byteString(summary.monthBytes), subtitle: "Rolling month")
+                        StatSummaryCard(title: "All Time", value: Formatting.byteString(summary.allTimeBytes), subtitle: "\(summary.totalEvents) action(s)")
+                    }
+
+                    if !summary.byKind.isEmpty {
+                        VStack(alignment: .leading, spacing: 8) {
+                            Text("By Category")
+                                .font(.headline)
+                            ForEach(SavingsEventKind.allCases, id: \.self) { kind in
+                                if let bytes = summary.byKind[kind], bytes > 0 {
+                                    HStack {
+                                        Text(kind.rawValue)
+                                        Spacer()
+                                        Text(Formatting.byteString(bytes))
+                                            .monospacedDigit()
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    .padding(.vertical, 4)
+                                    Divider()
+                                }
+                            }
+                        }
+                        .padding(14)
+                        .background(Color.secondary.opacity(0.06))
+                        .clipShape(RoundedRectangle(cornerRadius: 10))
+                    }
+
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("Recent Activity")
+                            .font(.headline)
+                        if model.savingsEvents.isEmpty {
+                            Text("No cleanups recorded yet. Uninstall an app, clean caches, or thin a Universal binary to start tracking.")
+                                .font(.callout)
+                                .foregroundStyle(.secondary)
+                        } else {
+                            ForEach(model.savingsEvents.prefix(50)) { event in
+                                HStack {
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text(event.label).fontWeight(.medium)
+                                        Text("\(event.kind.rawValue) · \(event.itemCount) item(s) · \(event.timestamp.formatted(date: .abbreviated, time: .shortened))")
+                                            .font(.caption)
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    Spacer()
+                                    Text(Formatting.byteString(event.bytesSaved))
+                                        .font(.callout.monospacedDigit())
+                                        .foregroundStyle(.green)
+                                }
+                                .padding(.vertical, 4)
+                                Divider()
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+        }
+        .onAppear {
+            model.reloadSavingsHistory()
+        }
+        .confirmationDialog("Clear all cleaning statistics?", isPresented: $confirmClear) {
+            Button("Clear History", role: .destructive) {
+                model.clearSavingsHistory()
+            }
+            Button("Cancel", role: .cancel) {}
+        }
+    }
+}
+
+private struct StatSummaryCard: View {
+    let title: String
+    let value: String
+    let subtitle: String
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            Text(title)
+                .font(.caption)
+                .foregroundStyle(.secondary)
+            Text(value)
+                .font(.title2.weight(.semibold))
+                .monospacedDigit()
+            Text(subtitle)
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+        }
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .padding(12)
+        .background(Color.secondary.opacity(0.08))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
     }
 }

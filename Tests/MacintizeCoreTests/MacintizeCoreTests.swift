@@ -321,6 +321,52 @@ struct DeepLinkCodecTests {
     }
 }
 
+@Suite("SavingsHistoryEngine")
+struct SavingsHistoryEngineTests {
+    @Test("Records events and summarizes today, week, month, and all-time totals")
+    func recordsAndSummarizes() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("macintize-stats-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let file = dir.appendingPathComponent("savings-history.json")
+        let now = Date()
+        let fiveDaysAgo = now.addingTimeInterval(-5 * 86400)
+        let twentyDaysAgo = now.addingTimeInterval(-20 * 86400)
+        let sixtyDaysAgo = now.addingTimeInterval(-60 * 86400)
+
+        SavingsHistoryEngine.record(kind: .appUninstall, label: "App A", itemCount: 3, bytesSaved: 1000, timestamp: now, to: file)
+        SavingsHistoryEngine.record(kind: .binaryThinning, label: "App B", itemCount: 2, bytesSaved: 2000, timestamp: fiveDaysAgo, to: file)
+        SavingsHistoryEngine.record(kind: .devCaches, label: "DerivedData", itemCount: 1, bytesSaved: 4000, timestamp: twentyDaysAgo, to: file)
+        SavingsHistoryEngine.record(kind: .orphanCleanup, label: "Old", itemCount: 1, bytesSaved: 8000, timestamp: sixtyDaysAgo, to: file)
+
+        let events = SavingsHistoryEngine.loadEvents(from: file)
+        #expect(events.count == 4)
+
+        let summary = SavingsHistoryEngine.summarize(events, now: now)
+        #expect(summary.todayBytes == 1000)
+        #expect(summary.weekBytes == 3000)
+        #expect(summary.monthBytes == 7000)
+        #expect(summary.allTimeBytes == 15000)
+        #expect(summary.byKind[.binaryThinning] == 2000)
+    }
+}
+
+@Suite("SubprocessRunner")
+struct SubprocessRunnerTests {
+    @Test("runAsync handles large stdout (>64KB) without deadlocking")
+    func largeOutputAsync() async throws {
+        let result = try await SubprocessRunner.runAsync(
+            executable: URL(fileURLWithPath: "/usr/bin/python3"),
+            arguments: ["-c", "print('x' * 131072)"],
+            timeoutSeconds: 10
+        )
+        #expect(result.succeeded)
+        #expect(result.stdout.count >= 131072)
+    }
+}
+
 private extension Data {
     mutating func appendBE(_ value: UInt32) {
         var be = value.bigEndian

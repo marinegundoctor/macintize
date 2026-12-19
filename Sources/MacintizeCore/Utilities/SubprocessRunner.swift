@@ -106,6 +106,8 @@ public enum SubprocessRunner {
         )
     }
 
+    /// Fully non-blocking async process execution using `withCheckedThrowingContinuation`.
+    /// Never blocks Swift's cooperative thread pool.
     public static func runAsync(
         executable: URL,
         arguments: [String] = [],
@@ -113,15 +115,79 @@ public enum SubprocessRunner {
         currentDirectory: URL? = nil,
         timeoutSeconds: TimeInterval = 60
     ) async throws -> SubprocessResult {
-        try await Task.detached(priority: .userInitiated) {
-            try run(
-                executable: executable,
-                arguments: arguments,
-                environment: environment,
-                currentDirectory: currentDirectory,
-                timeoutSeconds: timeoutSeconds
-            )
-        }.value
+        try await withCheckedThrowingContinuation { continuation in
+            let process = Process()
+            process.executableURL = executable
+            process.arguments = arguments
+            if let environment {
+                process.environment = environment
+            }
+            if let currentDirectory {
+                process.currentDirectoryURL = currentDirectory
+            }
+
+            let stdoutPipe = Pipe()
+            let stderrPipe = Pipe()
+            process.standardOutput = stdoutPipe
+            process.standardError = stderrPipe
+
+            let stdoutBox = DataBox()
+            let stderrBox = DataBox()
+            let readGroup = DispatchGroup()
+            let once = OnceFlag()
+            let queue = DispatchQueue(label: "com.margun.macintize.subprocess", attributes: .concurrent)
+
+            process.terminationHandler = { finishedProcess in
+                readGroup.notify(queue: queue) {
+                    guard once.trySet() else { return }
+                    let stdout = String(data: stdoutBox.get(), encoding: .utf8) ?? ""
+                    let stderr = String(data: stderrBox.get(), encoding: .utf8) ?? ""
+                    continuation.resume(returning: SubprocessResult(
+                        exitCode: finishedProcess.terminationStatus,
+                        stdout: stdout,
+                        stderr: stderr
+                    ))
+                }
+            }
+
+            do {
+                try process.run()
+            } catch {
+                if once.trySet() {
+                    continuation.resume(throwing: SubprocessError.launchFailed(
+                        executable: executable.path,
+                        reason: error.localizedDescription
+                    ))
+                }
+                return
+            }
+
+            readGroup.enter()
+            queue.async {
+                stdoutBox.set(stdoutPipe.fileHandleForReading.readDataToEndOfFile())
+                readGroup.leave()
+            }
+
+            readGroup.enter()
+            queue.async {
+                stderrBox.set(stderrPipe.fileHandleForReading.readDataToEndOfFile())
+                readGroup.leave()
+            }
+
+            queue.asyncAfter(deadline: .now() + timeoutSeconds) {
+                guard once.trySet() else { return }
+                process.terminate()
+                queue.asyncAfter(deadline: .now() + 1.0) {
+                    if process.isRunning {
+                        kill(process.processIdentifier, SIGKILL)
+                    }
+                }
+                continuation.resume(throwing: SubprocessError.timedOut(
+                    executable: executable.path,
+                    seconds: timeoutSeconds
+                ))
+            }
+        }
     }
 }
 
@@ -139,5 +205,18 @@ private final class DataBox: @unchecked Sendable {
         lock.lock()
         defer { lock.unlock() }
         return data
+    }
+}
+
+private final class OnceFlag: @unchecked Sendable {
+    private let lock = NSLock()
+    private var didSet = false
+
+    func trySet() -> Bool {
+        lock.lock()
+        defer { lock.unlock() }
+        if didSet { return false }
+        didSet = true
+        return true
     }
 }

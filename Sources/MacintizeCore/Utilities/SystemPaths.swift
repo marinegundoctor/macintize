@@ -18,6 +18,10 @@ public enum SystemPaths {
         appSupportDirectory.appendingPathComponent("undo-ledger.json")
     }()
 
+    public static let savingsHistoryURL: URL = {
+        appSupportDirectory.appendingPathComponent("savings-history.json")
+    }()
+
     public static let userTrashDirectory: URL = {
         homeDirectory.appendingPathComponent(".Trash", isDirectory: true)
     }()

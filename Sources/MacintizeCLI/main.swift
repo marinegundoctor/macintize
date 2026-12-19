@@ -91,6 +91,14 @@ enum MacintizeCLI {
 
                 await TrashAndUndoEngine.terminateAppIfRunning(bundleIdentifier: app.bundleIdentifier)
                 let result = await TrashAndUndoEngine.trash(urls: artifacts.map(\.url), label: app.name)
+                if let batch = result.batch {
+                    SavingsHistoryEngine.record(
+                        kind: .appUninstall,
+                        label: app.name,
+                        itemCount: batch.items.count,
+                        bytesSaved: batch.totalBytes
+                    )
+                }
                 if jsonOutput {
                     printJSON(result.batch)
                 } else {
@@ -130,6 +138,14 @@ enum MacintizeCLI {
                     return
                 }
                 let result = await TrashAndUndoEngine.trash(urls: orphans.map(\.url), label: "orphans")
+                if let batch = result.batch {
+                    SavingsHistoryEngine.record(
+                        kind: .orphanCleanup,
+                        label: "Orphaned Files",
+                        itemCount: batch.items.count,
+                        bytesSaved: batch.totalBytes
+                    )
+                }
                 if jsonOutput {
                     printJSON(result.batch)
                 } else {
@@ -167,6 +183,14 @@ enum MacintizeCLI {
                 }
 
                 let finalReport = try MachOThinner.thinBundle(at: url, keepArchitecture: targetArch, dryRun: false, resignAdHoc: resign)
+                if finalReport.thinnedBinaryCount > 0 {
+                    SavingsHistoryEngine.record(
+                        kind: .binaryThinning,
+                        label: url.deletingPathExtension().lastPathComponent,
+                        itemCount: finalReport.thinnedBinaryCount,
+                        bytesSaved: Int64(min(finalReport.bytesSaved, UInt64(Int64.max)))
+                    )
+                }
                 if jsonOutput {
                     printJSON(finalReport)
                 } else {
@@ -198,6 +222,14 @@ enum MacintizeCLI {
                         return
                     }
                     let result = await TrashAndUndoEngine.trash(urls: selected.map(\.url), label: "dev-caches")
+                    if let batch = result.batch {
+                        SavingsHistoryEngine.record(
+                            kind: .devCaches,
+                            label: "Developer Caches",
+                            itemCount: batch.items.count,
+                            bytesSaved: batch.totalBytes
+                        )
+                    }
                     if jsonOutput { printJSON(result.batch) } else {
                         print("Moved \(result.movedCount) cache folder(s) to Trash.")
                     }

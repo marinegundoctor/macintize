@@ -14,6 +14,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case receipts = "Installer Receipts"
     case homebrew = "Homebrew"
     case undoHistory = "Undo History"
+    case statistics = "Statistics"
 
     var id: String { rawValue }
 
@@ -27,6 +28,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .receipts: return "shippingbox"
         case .homebrew: return "mug"
         case .undoHistory: return "arrow.uturn.backward.circle"
+        case .statistics: return "chart.bar.xaxis"
         }
     }
 }
@@ -34,9 +36,13 @@ enum SidebarSection: String, CaseIterable, Identifiable {
 enum AppFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case universal = "Universal"
+    case appleSilicon = "Apple Silicon"
     case intel = "Intel"
-    case homebrew = "Homebrew"
     case appStore = "App Store"
+    case homebrew = "Homebrew"
+    case direct = "Direct"
+    case running = "Running"
+    case notRunning = "Not Running"
 
     var id: String { rawValue }
 }
@@ -49,13 +55,19 @@ enum AppSort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+struct StatusBanner: Equatable {
+    let message: String
+    let isError: Bool
+    let section: SidebarSection?
+}
+
 @MainActor
 @Observable
 final class AppViewModel {
     static let shared = AppViewModel()
 
     var selectedSection: SidebarSection = .applications
-    var statusBanner: (message: String, isError: Bool)?
+    var statusBanner: StatusBanner?
 
     // Applications
     var apps: [InstalledApp] = []
@@ -69,6 +81,7 @@ final class AppViewModel {
     var selectedArtifactIDs: Set<String> = []
     var isInspecting = false
     var sensitivity: ScanSensitivity = .strict
+    private var inspectionTask: Task<Void, Never>?
 
     // Orphans
     var orphans: [OrphanItem] = []
@@ -77,7 +90,9 @@ final class AppViewModel {
 
     // Thinner
     var thinnerReports: [String: ThinningReport] = [:]
+    var selectedThinnerIDs: Set<String> = []
     var isThinning = false
+    var isDryRunningAll = false
     var resignAfterThin = false
 
     // Dev caches
@@ -105,9 +120,25 @@ final class AppViewModel {
     // Undo history
     var undoLedger: [TrashBatchRecord] = []
 
+    // Statistics
+    var savingsEvents: [SavingsEvent] = []
+    var sessionBytesSaved: Int64 = 0
+
     // Diagnostics & Settings
     var doctorReport: DoctorReport?
     var sentinelEnabled = false
+
+    var savingsSummary: SavingsSummary {
+        SavingsHistoryEngine.summarize(savingsEvents)
+    }
+
+    var activeBannerForCurrentSection: StatusBanner? {
+        guard let statusBanner else { return nil }
+        if let section = statusBanner.section, section != selectedSection {
+            return nil
+        }
+        return statusBanner
+    }
 
     var filteredApps: [InstalledApp] {
         var list = apps
@@ -120,9 +151,13 @@ final class AppViewModel {
         switch appFilter {
         case .all: break
         case .universal: list = list.filter { $0.architecture == .universal }
+        case .appleSilicon: list = list.filter { $0.architecture == .arm64 }
         case .intel: list = list.filter { $0.architecture == .x86_64 }
-        case .homebrew: list = list.filter { $0.source == .homebrew }
         case .appStore: list = list.filter { $0.source == .appStore }
+        case .homebrew: list = list.filter { $0.source == .homebrew }
+        case .direct: list = list.filter { $0.source == .user }
+        case .running: list = list.filter(\.isRunning)
+        case .notRunning: list = list.filter { !$0.isRunning }
         }
         switch appSort {
         case .name:
@@ -137,6 +172,16 @@ final class AppViewModel {
 
     var universalApps: [InstalledApp] {
         apps.filter { $0.architecture == .universal }.sorted { $0.sizeBytes > $1.sizeBytes }
+    }
+
+    var selectedThinnerApps: [InstalledApp] {
+        universalApps.filter { selectedThinnerIDs.contains($0.id) }
+    }
+
+    var projectedSelectedThinSavings: UInt64 {
+        selectedThinnerApps.reduce(0) { sum, app in
+            sum + (thinnerReports[app.id]?.bytesSaved ?? 0)
+        }
     }
 
     var filteredLaunchServices: [LaunchServiceItem] {
@@ -154,14 +199,33 @@ final class AppViewModel {
     func bootstrap() async {
         SystemPaths.cleanupStaleTempDirectories()
         reloadUndoLedger()
+        reloadSavingsHistory()
         brewAutoUpdateEnabled = HomebrewEngine.isAutoUpdateEnabled()
         sentinelEnabled = (SMAppService.agent(plistName: MacintizeConstants.sentinelPlistName).status == .enabled)
         await refreshApps()
         await refreshDoctor()
     }
 
-    func setStatus(_ message: String, isError: Bool = false) {
-        statusBanner = (message, isError)
+    func setStatus(_ message: String, isError: Bool = false, section: SidebarSection? = nil) {
+        statusBanner = StatusBanner(message: message, isError: isError, section: section ?? selectedSection)
+    }
+
+    func recordSavings(kind: SavingsEventKind, label: String, itemCount: Int, bytesSaved: Int64) {
+        guard bytesSaved > 0 || itemCount > 0 else { return }
+        SavingsHistoryEngine.record(kind: kind, label: label, itemCount: itemCount, bytesSaved: bytesSaved)
+        sessionBytesSaved += max(0, bytesSaved)
+        reloadSavingsHistory()
+    }
+
+    func reloadSavingsHistory() {
+        savingsEvents = SavingsHistoryEngine.loadEvents()
+    }
+
+    func clearSavingsHistory() {
+        SavingsHistoryEngine.clearHistory()
+        sessionBytesSaved = 0
+        reloadSavingsHistory()
+        setStatus("Cleared historical savings statistics.", section: .statistics)
     }
 
     func refreshApps() async {
@@ -174,14 +238,19 @@ final class AppViewModel {
     }
 
     func inspectApp(_ app: InstalledApp) {
+        inspectionTask?.cancel()
         selectedSection = .applications
         selectedApp = app
+        relatedArtifacts = []
+        selectedArtifactIDs = []
         isInspecting = true
+
         let currentSensitivity = sensitivity
-        Task {
+        inspectionTask = Task {
             let items = await Task.detached(priority: .userInitiated) {
                 RelatedFilesEngine.findRelatedArtifacts(for: app, sensitivity: currentSensitivity)
             }.value
+            guard !Task.isCancelled else { return }
             if self.selectedApp?.id == app.id {
                 self.relatedArtifacts = items
                 self.selectedArtifactIDs = Set(items.filter(\.isSelectedByDefault).map(\.id))
@@ -192,7 +261,7 @@ final class AppViewModel {
 
     func inspectExternalApp(at url: URL) {
         guard let app = AppInventoryScanner.inspectApp(at: url) else {
-            setStatus("Could not inspect \(url.lastPathComponent).", isError: true)
+            setStatus("Could not inspect \(url.lastPathComponent).", isError: true, section: .applications)
             return
         }
         inspectApp(app)
@@ -219,15 +288,23 @@ final class AppViewModel {
         let result = await TrashAndUndoEngine.trash(urls: urls, label: app.name)
         reloadUndoLedger()
 
+        if let batch = result.batch {
+            recordSavings(kind: .appUninstall, label: app.name, itemCount: batch.items.count, bytesSaved: batch.totalBytes)
+        }
+
         if result.movedCount > 0 {
             NSSound.beep()
-            setStatus("Moved \(result.movedCount) item(s) for \(app.name) to Trash.", isError: !result.failedMessages.isEmpty)
+            setStatus(
+                "Moved \(result.movedCount) item(s) for \(app.name) to Trash.",
+                isError: !result.failedMessages.isEmpty,
+                section: .applications
+            )
             await refreshApps()
             selectedApp = nil
             relatedArtifacts = []
             selectedArtifactIDs = []
         } else {
-            setStatus(result.failedMessages.joined(separator: " "), isError: true)
+            setStatus(result.failedMessages.joined(separator: " "), isError: true, section: .applications)
         }
     }
 
@@ -236,7 +313,7 @@ final class AppViewModel {
         defer { isScanningOrphans = false }
         orphans = await OrphanScanner.scanOrphans()
         selectedOrphanIDs = []
-        setStatus("Found \(orphans.count) orphaned item(s).")
+        setStatus("Found \(orphans.count) orphaned item(s).", section: .orphans)
     }
 
     func trashSelectedOrphans() async {
@@ -244,7 +321,14 @@ final class AppViewModel {
         guard !urls.isEmpty else { return }
         let result = await TrashAndUndoEngine.trash(urls: urls, label: "orphans")
         reloadUndoLedger()
-        setStatus("Moved \(result.movedCount) orphaned item(s) to Trash.", isError: !result.failedMessages.isEmpty)
+        if let batch = result.batch {
+            recordSavings(kind: .orphanCleanup, label: "Orphaned Files", itemCount: batch.items.count, bytesSaved: batch.totalBytes)
+        }
+        setStatus(
+            "Moved \(result.movedCount) orphaned item(s) to Trash.",
+            isError: !result.failedMessages.isEmpty,
+            section: .orphans
+        )
         await scanOrphans()
     }
 
@@ -257,25 +341,73 @@ final class AppViewModel {
         }.value
         if let report {
             thinnerReports[app.id] = report
-            setStatus("Dry run for \(app.name): estimated savings \(Formatting.byteString(report.bytesSaved)).")
+            if report.bytesSaved > 0 {
+                selectedThinnerIDs.insert(app.id)
+            } else {
+                selectedThinnerIDs.remove(app.id)
+            }
+            setStatus(
+                "Dry run for \(app.name): estimated savings \(Formatting.byteString(report.bytesSaved)).",
+                section: .thinner
+            )
         }
     }
 
-    func thinApp(_ app: InstalledApp) async {
+    func dryRunAllUniversalApps() async {
+        let targets = universalApps
+        guard !targets.isEmpty else { return }
+        isDryRunningAll = true
+        defer { isDryRunningAll = false }
+
+        let targetArch = MachOThinner.nativeArchitecture()
+        var totalEstimated: UInt64 = 0
+
+        for app in targets {
+            let report = try? await Task.detached(priority: .userInitiated) {
+                try MachOThinner.thinBundle(at: app.bundleURL, keepArchitecture: targetArch, dryRun: true, resignAdHoc: false)
+            }.value
+            if let report {
+                thinnerReports[app.id] = report
+                if report.bytesSaved > 0 {
+                    selectedThinnerIDs.insert(app.id)
+                    totalEstimated += report.bytesSaved
+                } else {
+                    selectedThinnerIDs.remove(app.id)
+                }
+            }
+        }
+
+        setStatus(
+            "Dry run complete for \(targets.count) app(s): \(Formatting.byteString(totalEstimated)) total projected savings.",
+            section: .thinner
+        )
+    }
+
+    func thinApp(_ app: InstalledApp, refreshAfter: Bool = true) async -> Bool {
         isThinning = true
         defer { isThinning = false }
         let targetArch = MachOThinner.nativeArchitecture()
         let resign = resignAfterThin
         let needsElevation = !FileManager.default.isWritableFile(atPath: app.bundleURL.path)
 
+        var succeeded = false
         if needsElevation {
             do {
                 let response = try await PrivilegeBroker.shared.execute(
                     .thinMachOBundle(bundlePath: app.bundleURL.path, targetArch: targetArch.rawValue, resignAdHoc: resign)
                 )
-                setStatus(response.message, isError: !response.succeeded)
+                succeeded = response.succeeded
+                if response.succeeded && response.bytesSaved > 0 {
+                    recordSavings(
+                        kind: .binaryThinning,
+                        label: app.name,
+                        itemCount: 1,
+                        bytesSaved: Int64(min(response.bytesSaved, UInt64(Int64.max)))
+                    )
+                }
+                setStatus(response.message, isError: !response.succeeded, section: .thinner)
             } catch {
-                setStatus(error.localizedDescription, isError: true)
+                setStatus(error.localizedDescription, isError: true, section: .thinner)
             }
         } else {
             do {
@@ -283,12 +415,50 @@ final class AppViewModel {
                     try MachOThinner.thinBundle(at: app.bundleURL, keepArchitecture: targetArch, dryRun: false, resignAdHoc: resign)
                 }.value
                 thinnerReports[app.id] = report
-                setStatus("Thinned \(app.name): saved \(Formatting.byteString(report.bytesSaved)).", isError: !report.failedBinaries.isEmpty)
+                succeeded = report.failedBinaries.isEmpty
+                if report.thinnedBinaryCount > 0 && report.bytesSaved > 0 {
+                    recordSavings(
+                        kind: .binaryThinning,
+                        label: app.name,
+                        itemCount: report.thinnedBinaryCount,
+                        bytesSaved: Int64(min(report.bytesSaved, UInt64(Int64.max)))
+                    )
+                }
+                setStatus(
+                    "Thinned \(app.name): saved \(Formatting.byteString(report.bytesSaved)).",
+                    isError: !report.failedBinaries.isEmpty,
+                    section: .thinner
+                )
             } catch {
-                setStatus(error.localizedDescription, isError: true)
+                setStatus(error.localizedDescription, isError: true, section: .thinner)
+            }
+        }
+
+        if succeeded {
+            selectedThinnerIDs.remove(app.id)
+        }
+        if refreshAfter {
+            await refreshApps()
+        }
+        return succeeded
+    }
+
+    func thinSelectedApps() async {
+        let targets = selectedThinnerApps
+        guard !targets.isEmpty else { return }
+
+        var successCount = 0
+        for app in targets {
+            if await thinApp(app, refreshAfter: false) {
+                successCount += 1
             }
         }
         await refreshApps()
+        setStatus(
+            "Batch thinning complete: processed \(successCount) of \(targets.count) app(s).",
+            isError: successCount < targets.count,
+            section: .thinner
+        )
     }
 
     func scanDevCaches() async {
@@ -303,7 +473,14 @@ final class AppViewModel {
         guard !urls.isEmpty else { return }
         let result = await TrashAndUndoEngine.trash(urls: urls, label: "dev-caches")
         reloadUndoLedger()
-        setStatus("Moved \(result.movedCount) cache folder(s) to Trash.", isError: !result.failedMessages.isEmpty)
+        if let batch = result.batch {
+            recordSavings(kind: .devCaches, label: "Developer Caches", itemCount: batch.items.count, bytesSaved: batch.totalBytes)
+        }
+        setStatus(
+            "Moved \(result.movedCount) cache folder(s) to Trash.",
+            isError: !result.failedMessages.isEmpty,
+            section: .devCaches
+        )
         await scanDevCaches()
     }
 
@@ -316,7 +493,14 @@ final class AppViewModel {
     func removeLaunchService(_ item: LaunchServiceItem) async {
         let result = await LaunchServicesEngine.unloadAndTrash(item)
         reloadUndoLedger()
-        setStatus(result.movedCount > 0 ? "Removed \(item.label)." : result.failedMessages.joined(separator: " "), isError: result.movedCount == 0)
+        if let batch = result.batch {
+            recordSavings(kind: .launchService, label: item.label, itemCount: batch.items.count, bytesSaved: batch.totalBytes)
+        }
+        setStatus(
+            result.movedCount > 0 ? "Removed \(item.label)." : result.failedMessages.joined(separator: " "),
+            isError: result.movedCount == 0,
+            section: .launchServices
+        )
         await scanLaunchServices()
     }
 
@@ -334,10 +518,10 @@ final class AppViewModel {
     func forgetReceipt(_ receipt: PackageReceipt) async {
         do {
             let response = try await PackageReceiptsEngine.forget(packageID: receipt.packageID)
-            setStatus(response.message, isError: !response.succeeded)
+            setStatus(response.message, isError: !response.succeeded, section: .receipts)
             await scanReceipts()
         } catch {
-            setStatus(error.localizedDescription, isError: true)
+            setStatus(error.localizedDescription, isError: true, section: .receipts)
         }
     }
 
@@ -353,10 +537,10 @@ final class AppViewModel {
         defer { isLoadingBrew = false }
         do {
             let result = try await HomebrewEngine.upgrade(pkg)
-            setStatus(result.succeeded ? "Upgraded \(pkg.name)." : result.stderr, isError: !result.succeeded)
+            setStatus(result.succeeded ? "Upgraded \(pkg.name)." : result.stderr, isError: !result.succeeded, section: .homebrew)
             await loadBrewPackages()
         } catch {
-            setStatus(error.localizedDescription, isError: true)
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
         }
     }
 
@@ -365,10 +549,10 @@ final class AppViewModel {
         defer { isLoadingBrew = false }
         do {
             let result = try await HomebrewEngine.uninstall(pkg)
-            setStatus(result.succeeded ? "Uninstalled \(pkg.name)." : result.stderr, isError: !result.succeeded)
+            setStatus(result.succeeded ? "Uninstalled \(pkg.name)." : result.stderr, isError: !result.succeeded, section: .homebrew)
             await loadBrewPackages()
         } catch {
-            setStatus(error.localizedDescription, isError: true)
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
         }
     }
 
@@ -377,9 +561,9 @@ final class AppViewModel {
         defer { isLoadingBrew = false }
         do {
             let result = try await HomebrewEngine.runCleanup()
-            setStatus(result.succeeded ? "Homebrew cleanup complete." : result.stderr, isError: !result.succeeded)
+            setStatus(result.succeeded ? "Homebrew cleanup complete." : result.stderr, isError: !result.succeeded, section: .homebrew)
         } catch {
-            setStatus(error.localizedDescription, isError: true)
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
         }
     }
 
@@ -387,9 +571,9 @@ final class AppViewModel {
         do {
             try await HomebrewEngine.setAutoUpdateEnabled(enabled)
             brewAutoUpdateEnabled = enabled
-            setStatus(enabled ? "Enabled daily Homebrew auto-update agent." : "Disabled Homebrew auto-update agent.")
+            setStatus(enabled ? "Enabled daily Homebrew auto-update agent." : "Disabled Homebrew auto-update agent.", section: .homebrew)
         } catch {
-            setStatus(error.localizedDescription, isError: true)
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
         }
     }
 
@@ -402,7 +586,8 @@ final class AppViewModel {
         reloadUndoLedger()
         setStatus(
             "Restored \(outcome.restoredCount) item(s) from '\(batch.label)'.",
-            isError: !outcome.failures.isEmpty
+            isError: !outcome.failures.isEmpty,
+            section: .undoHistory
         )
         await refreshApps()
     }

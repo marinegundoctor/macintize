@@ -10,12 +10,15 @@ struct MacintizeApp: App {
     var body: some Scene {
         WindowGroup("macintize") {
             ContentView(model: model)
-                .frame(minWidth: 960, minHeight: 620)
+                .frame(minWidth: 980, minHeight: 640)
                 .task {
                     await model.bootstrap()
                 }
                 .onOpenURL { url in
                     model.handleDeepLink(url)
+                }
+                .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+                    Task { await model.refreshDoctor() }
                 }
         }
         .windowStyle(.automatic)
@@ -26,6 +29,19 @@ struct MacintizeApp: App {
                     Task { await model.refreshApps() }
                 }
                 .keyboardShortcut("r", modifiers: .command)
+            }
+            CommandMenu("View") {
+                Button("Applications") { model.selectedSection = .applications }
+                    .keyboardShortcut("1", modifiers: .command)
+                Button("Orphaned Files") { model.selectedSection = .orphans }
+                    .keyboardShortcut("2", modifiers: .command)
+                Button("Universal Thinner") { model.selectedSection = .thinner }
+                    .keyboardShortcut("3", modifiers: .command)
+                Button("Developer Caches") { model.selectedSection = .devCaches }
+                    .keyboardShortcut("4", modifiers: .command)
+                Divider()
+                Button("Cleaning Statistics") { model.selectedSection = .statistics }
+                    .keyboardShortcut("s", modifiers: [.command, .shift])
             }
         }
 

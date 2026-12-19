@@ -377,3 +377,46 @@ public struct DoctorReport: Codable, Sendable {
     public let appSupportDirectory: String
     public let logsDirectory: String
 }
+
+public enum SavingsEventKind: String, Codable, Sendable, CaseIterable {
+    case appUninstall = "App Uninstall"
+    case orphanCleanup = "Orphan Cleanup"
+    case devCaches = "Developer Caches"
+    case binaryThinning = "Universal Thinning"
+    case launchService = "Launch Services"
+    case homebrewCleanup = "Homebrew Cleanup"
+}
+
+public struct SavingsEvent: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public let timestamp: Date
+    public let kind: SavingsEventKind
+    public let label: String
+    public let itemCount: Int
+    public let bytesSaved: Int64
+
+    public init(
+        id: UUID = UUID(),
+        timestamp: Date = Date(),
+        kind: SavingsEventKind,
+        label: String,
+        itemCount: Int,
+        bytesSaved: Int64
+    ) {
+        self.id = id
+        self.timestamp = timestamp
+        self.kind = kind
+        self.label = label
+        self.itemCount = itemCount
+        self.bytesSaved = bytesSaved
+    }
+}
+
+public struct SavingsSummary: Sendable, Equatable {
+    public let todayBytes: Int64
+    public let weekBytes: Int64
+    public let monthBytes: Int64
+    public let allTimeBytes: Int64
+    public let totalEvents: Int
+    public let byKind: [SavingsEventKind: Int64]
+}
