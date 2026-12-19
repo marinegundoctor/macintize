@@ -1,0 +1,40 @@
+name: Bug Report
+description: Report a bug or unexpected behavior in macintize
+title: "[Bug]: "
+labels: ["bug"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for taking the time to report a bug! Please share as much detail as you can.
+  - type: textarea
+    id: description
+    attributes:
+      label: What happened?
+      description: A clear description of the bug.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Steps to reproduce
+      description: How can we reproduce this?
+      placeholder: |
+        1. Open macintize / run `macintize ...`
+        2. Select ...
+        3. Observe ...
+    validations:
+      required: true
+  - type: input
+    id: environment
+    attributes:
+      label: macOS & macintize version
+      description: Output of `macintize doctor` or `sw_vers` (omit any personal paths if desired).
+      placeholder: "macOS 26.x / 27.x (Apple Silicon), macintize 1.0.0"
+    validations:
+      required: true
+  - type: textarea
+    id: logs
+    attributes:
+      label: Relevant output or logs
+      render: shell
