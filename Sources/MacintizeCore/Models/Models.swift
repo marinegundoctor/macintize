@@ -1,0 +1,379 @@
+import Foundation
+
+public enum MachOArchitecture: String, Codable, Sendable, CaseIterable, Identifiable {
+    case arm64
+    case x86_64
+    case universal
+    case unknown
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .arm64: return "Apple Silicon"
+        case .x86_64: return "Intel"
+        case .universal: return "Universal"
+        case .unknown: return "Unknown"
+        }
+    }
+}
+
+public enum AppSource: String, Codable, Sendable, CaseIterable {
+    case user
+    case appStore
+    case homebrew
+    case system
+
+    public var displayName: String {
+        switch self {
+        case .user: return "Direct"
+        case .appStore: return "App Store"
+        case .homebrew: return "Homebrew"
+        case .system: return "System"
+        }
+    }
+}
+
+public enum ScanSensitivity: String, Codable, Sendable, CaseIterable, Identifiable {
+    case strict
+    case balanced
+    case deep
+
+    public var id: String { rawValue }
+
+    public var displayName: String {
+        switch self {
+        case .strict: return "Strict"
+        case .balanced: return "Balanced"
+        case .deep: return "Deep"
+        }
+    }
+
+    public var summary: String {
+        switch self {
+        case .strict: return "Exact bundle ID, container metadata, and app group matches."
+        case .balanced: return "Includes exact app name matches (4+ chars) in standard Library folders."
+        case .deep: return "Adds vendor-prefix and package receipt correlation for thorough cleanup."
+        }
+    }
+}
+
+public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let bundleIdentifier: String
+    public let version: String
+    public let bundleURL: URL
+    public let executableName: String?
+    public let architecture: MachOArchitecture
+    public let source: AppSource
+    public let sizeBytes: Int64
+    public let isRunning: Bool
+    public let lastModified: Date?
+    public let teamIdentifier: String?
+    public let homebrewCaskToken: String?
+
+    public init(
+        id: String? = nil,
+        name: String,
+        bundleIdentifier: String,
+        version: String,
+        bundleURL: URL,
+        executableName: String?,
+        architecture: MachOArchitecture,
+        source: AppSource,
+        sizeBytes: Int64,
+        isRunning: Bool,
+        lastModified: Date?,
+        teamIdentifier: String? = nil,
+        homebrewCaskToken: String? = nil
+    ) {
+        self.id = id ?? bundleURL.path
+        self.name = name
+        self.bundleIdentifier = bundleIdentifier
+        self.version = version
+        self.bundleURL = bundleURL
+        self.executableName = executableName
+        self.architecture = architecture
+        self.source = source
+        self.sizeBytes = sizeBytes
+        self.isRunning = isRunning
+        self.lastModified = lastModified
+        self.teamIdentifier = teamIdentifier
+        self.homebrewCaskToken = homebrewCaskToken
+    }
+}
+
+public enum ArtifactCategory: String, Codable, Sendable, CaseIterable {
+    case appBundle = "Application"
+    case appSupport = "Application Support"
+    case cache = "Caches"
+    case preferences = "Preferences"
+    case container = "Containers"
+    case groupContainer = "Group Containers"
+    case savedState = "Saved State"
+    case httpStorage = "HTTP Storage"
+    case webKit = "WebKit Data"
+    case cookies = "Cookies"
+    case scripts = "Application Scripts"
+    case logs = "Logs"
+    case launchAgent = "Launch Agents"
+    case launchDaemon = "Launch Daemons"
+    case privilegedHelper = "Privileged Helpers"
+    case other = "Other"
+}
+
+public enum MatchConfidence: String, Codable, Sendable {
+    case exact
+    case high
+    case heuristic
+}
+
+public struct RelatedArtifact: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let url: URL
+    public let category: ArtifactCategory
+    public let sizeBytes: Int64
+    public let confidence: MatchConfidence
+    public let reason: String
+    public let requiresElevation: Bool
+    public let isSelectedByDefault: Bool
+
+    public init(
+        url: URL,
+        category: ArtifactCategory,
+        sizeBytes: Int64,
+        confidence: MatchConfidence,
+        reason: String,
+        requiresElevation: Bool,
+        isSelectedByDefault: Bool = true
+    ) {
+        self.id = url.path
+        self.url = url
+        self.category = category
+        self.sizeBytes = sizeBytes
+        self.confidence = confidence
+        self.reason = reason
+        self.requiresElevation = requiresElevation
+        self.isSelectedByDefault = isSelectedByDefault
+    }
+}
+
+public struct OrphanItem: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let url: URL
+    public let category: ArtifactCategory
+    public let inferredIdentifier: String
+    public let sizeBytes: Int64
+    public let lastModified: Date?
+    public let requiresElevation: Bool
+
+    public init(
+        url: URL,
+        category: ArtifactCategory,
+        inferredIdentifier: String,
+        sizeBytes: Int64,
+        lastModified: Date?,
+        requiresElevation: Bool
+    ) {
+        self.id = url.path
+        self.url = url
+        self.category = category
+        self.inferredIdentifier = inferredIdentifier
+        self.sizeBytes = sizeBytes
+        self.lastModified = lastModified
+        self.requiresElevation = requiresElevation
+    }
+}
+
+public struct TrashItemRecord: Codable, Hashable, Sendable {
+    public let originalPath: String
+    public let trashedPath: String
+    public let sizeBytes: Int64
+    public let requiresElevation: Bool
+
+    public init(originalPath: String, trashedPath: String, sizeBytes: Int64, requiresElevation: Bool) {
+        self.originalPath = originalPath
+        self.trashedPath = trashedPath
+        self.sizeBytes = sizeBytes
+        self.requiresElevation = requiresElevation
+    }
+}
+
+public struct TrashBatchRecord: Identifiable, Codable, Hashable, Sendable {
+    public let id: UUID
+    public let label: String
+    public let createdAt: Date
+    public let batchDirectory: String
+    public let totalBytes: Int64
+    public let items: [TrashItemRecord]
+
+    public init(
+        id: UUID = UUID(),
+        label: String,
+        createdAt: Date = Date(),
+        batchDirectory: String,
+        totalBytes: Int64,
+        items: [TrashItemRecord]
+    ) {
+        self.id = id
+        self.label = label
+        self.createdAt = createdAt
+        self.batchDirectory = batchDirectory
+        self.totalBytes = totalBytes
+        self.items = items
+    }
+}
+
+public struct DevCacheItem: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let tool: String
+    public let url: URL
+    public let sizeBytes: Int64
+
+    public init(name: String, tool: String, url: URL, sizeBytes: Int64) {
+        self.id = url.path
+        self.name = name
+        self.tool = tool
+        self.url = url
+        self.sizeBytes = sizeBytes
+    }
+}
+
+public enum LaunchItemDomain: String, Codable, Sendable {
+    case userAgent = "User Agent"
+    case globalAgent = "Global Agent"
+    case globalDaemon = "Global Daemon"
+}
+
+public struct LaunchServiceItem: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let label: String
+    public let plistURL: URL
+    public let domain: LaunchItemDomain
+    public let executablePath: String?
+    public let isExecutableMissing: Bool
+    public let runAtLoad: Bool
+    public let keepAlive: Bool
+    public let isLoaded: Bool
+
+    public init(
+        label: String,
+        plistURL: URL,
+        domain: LaunchItemDomain,
+        executablePath: String?,
+        isExecutableMissing: Bool,
+        runAtLoad: Bool,
+        keepAlive: Bool,
+        isLoaded: Bool
+    ) {
+        self.id = plistURL.path
+        self.label = label
+        self.plistURL = plistURL
+        self.domain = domain
+        self.executablePath = executablePath
+        self.isExecutableMissing = isExecutableMissing
+        self.runAtLoad = runAtLoad
+        self.keepAlive = keepAlive
+        self.isLoaded = isLoaded
+    }
+}
+
+public struct PackageReceipt: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let packageID: String
+    public let version: String
+    public let volume: String
+    public let installLocation: String
+    public let installTime: Date?
+
+    public init(
+        packageID: String,
+        version: String,
+        volume: String,
+        installLocation: String,
+        installTime: Date?
+    ) {
+        self.id = packageID
+        self.packageID = packageID
+        self.version = version
+        self.volume = volume
+        self.installLocation = installLocation
+        self.installTime = installTime
+    }
+}
+
+public struct ThinningReport: Codable, Sendable, Equatable {
+    public let bundlePath: String
+    public let targetArchitecture: String
+    public let dryRun: Bool
+    public let scannedBinaryCount: Int
+    public let thinnedBinaryCount: Int
+    public let bytesBefore: UInt64
+    public let bytesSaved: UInt64
+    public let failedBinaries: [String]
+    public let resigned: Bool
+
+    public init(
+        bundlePath: String,
+        targetArchitecture: String,
+        dryRun: Bool,
+        scannedBinaryCount: Int,
+        thinnedBinaryCount: Int,
+        bytesBefore: UInt64,
+        bytesSaved: UInt64,
+        failedBinaries: [String],
+        resigned: Bool
+    ) {
+        self.bundlePath = bundlePath
+        self.targetArchitecture = targetArchitecture
+        self.dryRun = dryRun
+        self.scannedBinaryCount = scannedBinaryCount
+        self.thinnedBinaryCount = thinnedBinaryCount
+        self.bytesBefore = bytesBefore
+        self.bytesSaved = bytesSaved
+        self.failedBinaries = failedBinaries
+        self.resigned = resigned
+    }
+}
+
+public struct BrewPackage: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let version: String
+    public let latestVersion: String?
+    public let isCask: Bool
+    public let isOutdated: Bool
+    public let descriptionText: String
+
+    public init(
+        name: String,
+        version: String,
+        latestVersion: String? = nil,
+        isCask: Bool,
+        isOutdated: Bool = false,
+        descriptionText: String = ""
+    ) {
+        self.id = "\(isCask ? "cask" : "formula"):\(name)"
+        self.name = name
+        self.version = version
+        self.latestVersion = latestVersion
+        self.isCask = isCask
+        self.isOutdated = isOutdated
+        self.descriptionText = descriptionText
+    }
+}
+
+public struct DoctorReport: Codable, Sendable {
+    public let version: String
+    public let macOSVersion: String
+    public let architecture: String
+    public let hasFullDiskAccess: Bool
+    public let helperStatus: String
+    public let cliSymlinkInstalled: Bool
+    public let cliSymlinkTarget: String?
+    public let homebrewPath: String?
+    public let appSupportDirectory: String
+    public let logsDirectory: String
+}

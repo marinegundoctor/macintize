@@ -1,0 +1,462 @@
+// !$*UTF8*$!
+{
+	archiveVersion = 1;
+	classes = {
+	};
+	objectVersion = 77;
+	objects = {
+
+/* Begin PBXBuildFile section */
+		A10000010000000000000001 /* MacintizeCore in Frameworks */ = {isa = PBXBuildFile; productRef = A20000010000000000000001 /* MacintizeCore */; };
+		A10000020000000000000001 /* MacintizeFinderExtension.appex in Embed Foundation Extensions */ = {isa = PBXBuildFile; fileRef = A30000020000000000000001 /* MacintizeFinderExtension.appex */; settings = {ATTRIBUTES = (RemoveHeadersOnCopy, CodeSignOnCopy, ); }; };
+		A10000030000000000000001 /* com.margun.macintize.helper.plist in Copy LaunchDaemons */ = {isa = PBXBuildFile; fileRef = A30000030000000000000001 /* com.margun.macintize.helper.plist */; };
+		A10000040000000000000001 /* com.margun.macintize.sentinel.plist in Copy LaunchAgents */ = {isa = PBXBuildFile; fileRef = A30000040000000000000001 /* com.margun.macintize.sentinel.plist */; };
+/* End PBXBuildFile section */
+
+/* Begin PBXContainerItemProxy section */
+		A40000010000000000000001 /* PBXContainerItemProxy */ = {
+			isa = PBXContainerItemProxy;
+			containerPortal = A00000010000000000000001 /* Project object */;
+			proxyType = 1;
+			remoteGlobalIDString = A50000020000000000000001;
+			remoteInfo = MacintizeFinderExtension;
+		};
+/* End PBXContainerItemProxy section */
+
+/* Begin PBXCopyFilesBuildPhase section */
+		A60000010000000000000001 /* Embed Foundation Extensions */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = "";
+			dstSubfolderSpec = 13;
+			files = (
+				A10000020000000000000001 /* MacintizeFinderExtension.appex in Embed Foundation Extensions */,
+			);
+			name = "Embed Foundation Extensions";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A60000020000000000000001 /* Copy LaunchDaemons */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchDaemons;
+			dstSubfolderSpec = 1;
+			files = (
+				A10000030000000000000001 /* com.margun.macintize.helper.plist in Copy LaunchDaemons */,
+			);
+			name = "Copy LaunchDaemons";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A60000030000000000000001 /* Copy LaunchAgents */ = {
+			isa = PBXCopyFilesBuildPhase;
+			buildActionMask = 2147483647;
+			dstPath = Contents/Library/LaunchAgents;
+			dstSubfolderSpec = 1;
+			files = (
+				A10000040000000000000001 /* com.margun.macintize.sentinel.plist in Copy LaunchAgents */,
+			);
+			name = "Copy LaunchAgents";
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXCopyFilesBuildPhase section */
+
+/* Begin PBXFileReference section */
+		A30000010000000000000001 /* macintize.app */ = {isa = PBXFileReference; explicitFileType = wrapper.application; includeInIndex = 0; path = macintize.app; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30000020000000000000001 /* MacintizeFinderExtension.appex */ = {isa = PBXFileReference; explicitFileType = "wrapper.app-extension"; includeInIndex = 0; path = MacintizeFinderExtension.appex; sourceTree = BUILT_PRODUCTS_DIR; };
+		A30000030000000000000001 /* com.margun.macintize.helper.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/LaunchDaemons/com.margun.macintize.helper.plist; sourceTree = "<group>"; };
+		A30000040000000000000001 /* com.margun.macintize.sentinel.plist */ = {isa = PBXFileReference; lastKnownFileType = text.plist.xml; path = Resources/LaunchAgents/com.margun.macintize.sentinel.plist; sourceTree = "<group>"; };
+		A30000050000000000000001 /* Local.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/Local.xcconfig; sourceTree = "<group>"; };
+		A30000060000000000000001 /* DeveloperID.xcconfig */ = {isa = PBXFileReference; lastKnownFileType = text.xcconfig; path = Config/DeveloperID.xcconfig; sourceTree = "<group>"; };
+/* End PBXFileReference section */
+
+/* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
+		A70000010000000000000001 /* Exceptions for "App" folder in "macintize" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A50000010000000000000001 /* macintize */;
+		};
+		A70000020000000000000001 /* Exceptions for "FinderExtension" folder in "MacintizeFinderExtension" target */ = {
+			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
+			membershipExceptions = (
+				Info.plist,
+			);
+			target = A50000020000000000000001 /* MacintizeFinderExtension */;
+		};
+/* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
+
+/* Begin PBXFileSystemSynchronizedRootGroup section */
+		A80000010000000000000001 /* App */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A70000010000000000000001 /* Exceptions for "App" folder in "macintize" target */,
+			);
+			path = App;
+			sourceTree = "<group>";
+		};
+		A80000020000000000000001 /* FinderExtension */ = {
+			isa = PBXFileSystemSynchronizedRootGroup;
+			exceptions = (
+				A70000020000000000000001 /* Exceptions for "FinderExtension" folder in "MacintizeFinderExtension" target */,
+			);
+			path = FinderExtension;
+			sourceTree = "<group>";
+		};
+/* End PBXFileSystemSynchronizedRootGroup section */
+
+/* Begin PBXFrameworksBuildPhase section */
+		A90000010000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+				A10000010000000000000001 /* MacintizeCore in Frameworks */,
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		A90000020000000000000001 /* Frameworks */ = {
+			isa = PBXFrameworksBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXFrameworksBuildPhase section */
+
+/* Begin PBXGroup section */
+		AA0000010000000000000001 = {
+			isa = PBXGroup;
+			children = (
+				A80000010000000000000001 /* App */,
+				A80000020000000000000001 /* FinderExtension */,
+				A30000030000000000000001 /* com.margun.macintize.helper.plist */,
+				A30000040000000000000001 /* com.margun.macintize.sentinel.plist */,
+				A30000050000000000000001 /* Local.xcconfig */,
+				A30000060000000000000001 /* DeveloperID.xcconfig */,
+				AA0000020000000000000001 /* Products */,
+			);
+			sourceTree = "<group>";
+		};
+		AA0000020000000000000001 /* Products */ = {
+			isa = PBXGroup;
+			children = (
+				A30000010000000000000001 /* macintize.app */,
+				A30000020000000000000001 /* MacintizeFinderExtension.appex */,
+			);
+			name = Products;
+			sourceTree = "<group>";
+		};
+/* End PBXGroup section */
+
+/* Begin PBXNativeTarget section */
+		A50000010000000000000001 /* macintize */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB0000020000000000000001 /* Build configuration list for PBXNativeTarget "macintize" */;
+			buildPhases = (
+				AC0000010000000000000001 /* Sources */,
+				A90000010000000000000001 /* Frameworks */,
+				AD0000010000000000000001 /* Resources */,
+				A60000010000000000000001 /* Embed Foundation Extensions */,
+				A60000020000000000000001 /* Copy LaunchDaemons */,
+				A60000030000000000000001 /* Copy LaunchAgents */,
+				AE0000010000000000000001 /* Build & Embed CLI, Helper, Runner, and Sentinel */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+				AF0000010000000000000001 /* PBXTargetDependency */,
+			);
+			fileSystemSynchronizedGroups = (
+				A80000010000000000000001 /* App */,
+			);
+			name = macintize;
+			packageProductDependencies = (
+				A20000010000000000000001 /* MacintizeCore */,
+			);
+			productName = macintize;
+			productReference = A30000010000000000000001 /* macintize.app */;
+			productType = "com.apple.product-type.application";
+		};
+		A50000020000000000000001 /* MacintizeFinderExtension */ = {
+			isa = PBXNativeTarget;
+			buildConfigurationList = AB0000030000000000000001 /* Build configuration list for PBXNativeTarget "MacintizeFinderExtension" */;
+			buildPhases = (
+				AC0000020000000000000001 /* Sources */,
+				A90000020000000000000001 /* Frameworks */,
+				AD0000020000000000000001 /* Resources */,
+			);
+			buildRules = (
+			);
+			dependencies = (
+			);
+			fileSystemSynchronizedGroups = (
+				A80000020000000000000001 /* FinderExtension */,
+			);
+			name = MacintizeFinderExtension;
+			productName = MacintizeFinderExtension;
+			productReference = A30000020000000000000001 /* MacintizeFinderExtension.appex */;
+			productType = "com.apple.product-type.app-extension";
+		};
+/* End PBXNativeTarget section */
+
+/* Begin PBXProject section */
+		A00000010000000000000001 /* Project object */ = {
+			isa = PBXProject;
+			attributes = {
+				BuildIndependentTargetsInParallel = 1;
+				LastSwiftUpdateCheck = 2720;
+				LastUpgradeCheck = 2720;
+			};
+			buildConfigurationList = AB0000010000000000000001 /* Build configuration list for PBXProject "macintize" */;
+			developmentRegion = en;
+			hasScannedForEncodings = 0;
+			knownRegions = (
+				en,
+				Base,
+			);
+			mainGroup = AA0000010000000000000001;
+			minimizedProjectReferenceProxies = 1;
+			packageReferences = (
+				B00000010000000000000001 /* XCLocalSwiftPackageReference "." */,
+			);
+			preferredProjectObjectVersion = 77;
+			productRefGroup = AA0000020000000000000001 /* Products */;
+			projectDirPath = "";
+			projectRoot = "";
+			targets = (
+				A50000010000000000000001 /* macintize */,
+				A50000020000000000000001 /* MacintizeFinderExtension */,
+			);
+		};
+/* End PBXProject section */
+
+/* Begin PBXResourcesBuildPhase section */
+		AD0000010000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AD0000020000000000000001 /* Resources */ = {
+			isa = PBXResourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXResourcesBuildPhase section */
+
+/* Begin PBXShellScriptBuildPhase section */
+		AE0000010000000000000001 /* Build & Embed CLI, Helper, Runner, and Sentinel */ = {
+			isa = PBXShellScriptBuildPhase;
+			alwaysOutOfDate = 1;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			inputFileListPaths = (
+			);
+			inputPaths = (
+			);
+			name = "Build & Embed CLI, Helper, Runner, and Sentinel";
+			outputFileListPaths = (
+			);
+			outputPaths = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+			shellPath = /bin/sh;
+			shellScript = "set -euo pipefail\n\nCONFIG=\"debug\"\nif [ \"${CONFIGURATION}\" = \"Release\" ]; then\n  CONFIG=\"release\"\nfi\n\nSPM_BUILD_DIR=\"${OBJROOT}/macintize-spm\"\nswift build --package-path \"${SRCROOT}\" --scratch-path \"${SPM_BUILD_DIR}\" -c \"${CONFIG}\" --arch arm64 --product macintize\nswift build --package-path \"${SRCROOT}\" --scratch-path \"${SPM_BUILD_DIR}\" -c \"${CONFIG}\" --arch arm64 --product com.margun.macintize.helper\nswift build --package-path \"${SRCROOT}\" --scratch-path \"${SPM_BUILD_DIR}\" -c \"${CONFIG}\" --arch arm64 --product com.margun.macintize.privileged-runner\nswift build --package-path \"${SRCROOT}\" --scratch-path \"${SPM_BUILD_DIR}\" -c \"${CONFIG}\" --arch arm64 --product com.margun.macintize.sentinel\n\nBIN_DIR=\"$(swift build --package-path \"${SRCROOT}\" --scratch-path \"${SPM_BUILD_DIR}\" -c \"${CONFIG}\" --arch arm64 --show-bin-path)\"\nAPP_CONTENTS=\"${TARGET_BUILD_DIR}/${CONTENTS_FOLDER_PATH}\"\nmkdir -p \"${APP_CONTENTS}/Helpers\" \"${APP_CONTENTS}/MacOS\"\n\ncp -f \"${BIN_DIR}/macintize\" \"${APP_CONTENTS}/Helpers/macintize\"\ncp -f \"${BIN_DIR}/com.margun.macintize.helper\" \"${APP_CONTENTS}/MacOS/com.margun.macintize.helper\"\ncp -f \"${BIN_DIR}/com.margun.macintize.privileged-runner\" \"${APP_CONTENTS}/MacOS/com.margun.macintize.privileged-runner\"\ncp -f \"${BIN_DIR}/com.margun.macintize.sentinel\" \"${APP_CONTENTS}/MacOS/com.margun.macintize.sentinel\"\n\nchmod 755 \"${APP_CONTENTS}/Helpers/macintize\" \"${APP_CONTENTS}/MacOS/com.margun.macintize.helper\" \"${APP_CONTENTS}/MacOS/com.margun.macintize.privileged-runner\" \"${APP_CONTENTS}/MacOS/com.margun.macintize.sentinel\"\n\nSIGN_ID=\"${EXPANDED_CODE_SIGN_IDENTITY:--}\"\nif [ -z \"${SIGN_ID}\" ]; then SIGN_ID=\"-\"; fi\n\nSIGN_FLAGS=\"--force\"\nif [ \"${ENABLE_HARDENED_RUNTIME:-NO}\" = \"YES\" ] && [ \"${SIGN_ID}\" != \"-\" ]; then\n  SIGN_FLAGS=\"--force --options=runtime --timestamp\"\nelse\n  SIGN_FLAGS=\"--force --timestamp=none\"\nfi\n\nfor BIN in \\\n  \"${APP_CONTENTS}/Helpers/macintize\" \\\n  \"${APP_CONTENTS}/MacOS/com.margun.macintize.helper\" \\\n  \"${APP_CONTENTS}/MacOS/com.margun.macintize.privileged-runner\" \\\n  \"${APP_CONTENTS}/MacOS/com.margun.macintize.sentinel\"; do\n  /usr/bin/codesign ${SIGN_FLAGS} --sign \"${SIGN_ID}\" \"${BIN}\"\ndone\n";
+		};
+/* End PBXShellScriptBuildPhase section */
+
+/* Begin PBXSourcesBuildPhase section */
+		AC0000010000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+		AC0000020000000000000001 /* Sources */ = {
+			isa = PBXSourcesBuildPhase;
+			buildActionMask = 2147483647;
+			files = (
+			);
+			runOnlyForDeploymentPostprocessing = 0;
+		};
+/* End PBXSourcesBuildPhase section */
+
+/* Begin PBXTargetDependency section */
+		AF0000010000000000000001 /* PBXTargetDependency */ = {
+			isa = PBXTargetDependency;
+			target = A50000020000000000000001 /* MacintizeFinderExtension */;
+			targetProxy = A40000010000000000000001 /* PBXContainerItemProxy */;
+		};
+/* End PBXTargetDependency section */
+
+/* Begin XCBuildConfiguration section */
+		B10000010000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A30000050000000000000001 /* Local.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = dwarf;
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				ENABLE_TESTABILITY = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				CURRENT_PROJECT_VERSION = 1;
+				ONLY_ACTIVE_ARCH = YES;
+				SDKROOT = macosx;
+				SWIFT_OPTIMIZATION_LEVEL = "-Onone";
+				SWIFT_VERSION = 6.0;
+			};
+			name = Debug;
+		};
+		B10000020000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			baseConfigurationReference = A30000050000000000000001 /* Local.xcconfig */;
+			buildSettings = {
+				ALWAYS_SEARCH_USER_PATHS = NO;
+				ARCHS = arm64;
+				CLANG_ENABLE_MODULES = YES;
+				COPY_PHASE_STRIP = NO;
+				DEBUG_INFORMATION_FORMAT = "dwarf-with-dsym";
+				ENABLE_STRICT_OBJC_MSGSEND = YES;
+				MACOSX_DEPLOYMENT_TARGET = 26.0;
+				MARKETING_VERSION = 1.0.0;
+				CURRENT_PROJECT_VERSION = 1;
+				SDKROOT = macosx;
+				SWIFT_COMPILATION_MODE = wholemodule;
+				SWIFT_VERSION = 6.0;
+			};
+			name = Release;
+		};
+		B10000030000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = macintize;
+				INFOPLIST_KEY_LSUIElement = NO;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Margun. MIT License.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.margun.macintize;
+				PRODUCT_NAME = macintize;
+			};
+			name = Debug;
+		};
+		B10000040000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				ASSETCATALOG_COMPILER_APPICON_NAME = AppIcon;
+				CODE_SIGN_ENTITLEMENTS = Config/App.entitlements;
+				COMBINE_HIDPI_IMAGES = YES;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = App/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = macintize;
+				INFOPLIST_KEY_LSUIElement = NO;
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Margun. MIT License.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.margun.macintize;
+				PRODUCT_NAME = macintize;
+			};
+			name = Release;
+		};
+		B10000050000000000000001 /* Debug */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/FinderExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = FinderExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "macintize Finder Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Margun. MIT License.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.margun.macintize.finder-extension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Debug;
+		};
+		B10000060000000000000001 /* Release */ = {
+			isa = XCBuildConfiguration;
+			buildSettings = {
+				CODE_SIGN_ENTITLEMENTS = Config/FinderExtension.entitlements;
+				GENERATE_INFOPLIST_FILE = YES;
+				INFOPLIST_FILE = FinderExtension/Info.plist;
+				INFOPLIST_KEY_CFBundleDisplayName = "macintize Finder Extension";
+				INFOPLIST_KEY_NSHumanReadableCopyright = "Copyright © 2026 Margun. MIT License.";
+				LD_RUNPATH_SEARCH_PATHS = (
+					"$(inherited)",
+					"@executable_path/../Frameworks",
+					"@executable_path/../../../../Frameworks",
+				);
+				PRODUCT_BUNDLE_IDENTIFIER = com.margun.macintize.finder-extension;
+				PRODUCT_NAME = "$(TARGET_NAME)";
+				SKIP_INSTALL = YES;
+			};
+			name = Release;
+		};
+/* End XCBuildConfiguration section */
+
+/* Begin XCConfigurationList section */
+		AB0000010000000000000001 /* Build configuration list for PBXProject "macintize" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000010000000000000001 /* Debug */,
+				B10000020000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB0000020000000000000001 /* Build configuration list for PBXNativeTarget "macintize" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000030000000000000001 /* Debug */,
+				B10000040000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+		AB0000030000000000000001 /* Build configuration list for PBXNativeTarget "MacintizeFinderExtension" */ = {
+			isa = XCConfigurationList;
+			buildConfigurations = (
+				B10000050000000000000001 /* Debug */,
+				B10000060000000000000001 /* Release */,
+			);
+			defaultConfigurationIsVisible = 0;
+			defaultConfigurationName = Release;
+		};
+/* End XCConfigurationList section */
+
+/* Begin XCLocalSwiftPackageReference section */
+		B00000010000000000000001 /* XCLocalSwiftPackageReference "." */ = {
+			isa = XCLocalSwiftPackageReference;
+			relativePath = .;
+		};
+/* End XCLocalSwiftPackageReference section */
+
+/* Begin XCSwiftPackageProductDependency section */
+		A20000010000000000000001 /* MacintizeCore */ = {
+			isa = XCSwiftPackageProductDependency;
+			productName = MacintizeCore;
+		};
+/* End XCSwiftPackageProductDependency section */
+	};
+	rootObject = A00000010000000000000001 /* Project object */;
+}

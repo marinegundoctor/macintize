@@ -1,0 +1,393 @@
+import AppKit
+import MacintizeCore
+import SwiftUI
+import UniformTypeIdentifiers
+
+struct ApplicationsView: View {
+    @Bindable var model: AppViewModel
+    @State private var confirmUninstall = false
+    @State private var isDropTargeted = false
+
+    var body: some View {
+        HSplitView {
+            // Left: App catalog
+            VStack(spacing: 0) {
+                HStack(spacing: 8) {
+                    Picker("Filter", selection: $model.appFilter) {
+                        ForEach(AppFilter.allCases) { f in
+                            Text(f.rawValue).tag(f)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 120)
+
+                    Picker("Sort", selection: $model.appSort) {
+                        ForEach(AppSort.allCases) { s in
+                            Text(s.rawValue).tag(s)
+                        }
+                    }
+                    .labelsHidden()
+                    .frame(width: 115)
+
+                    Spacer()
+
+                    Button {
+                        model.showGridView.toggle()
+                    } label: {
+                        Image(systemName: model.showGridView ? "list.bullet" : "square.grid.2x2")
+                    }
+                    .help("Toggle List / Grid")
+
+                    Button {
+                        Task { await model.refreshApps() }
+                    } label: {
+                        Image(systemName: "arrow.clockwise")
+                    }
+                    .help("Refresh Applications")
+                }
+                .padding(10)
+
+                Divider()
+
+                if model.isLoadingApps && model.apps.isEmpty {
+                    ProgressView("Scanning installed applications…")
+                        .frame(maxWidth: .infinity, maxHeight: .infinity)
+                } else if model.showGridView {
+                    ScrollView {
+                        LazyVGrid(columns: [GridItem(.adaptive(minimum: 110), spacing: 12)], spacing: 12) {
+                            ForEach(model.filteredApps) { app in
+                                AppGridTile(app: app, isSelected: model.selectedApp?.id == app.id)
+                                    .onTapGesture {
+                                        model.inspectApp(app)
+                                    }
+                            }
+                        }
+                        .padding(12)
+                    }
+                } else {
+                    List(model.filteredApps, selection: Binding(
+                        get: { model.selectedApp?.id },
+                        set: { id in
+                            if let id, let app = model.apps.first(where: { $0.id == id }) {
+                                model.inspectApp(app)
+                            }
+                        }
+                    )) { app in
+                        AppRowView(app: app)
+                            .tag(app.id)
+                    }
+                    .listStyle(.inset)
+                }
+            }
+            .frame(minWidth: 320, idealWidth: 390, maxWidth: 520)
+            .searchable(text: $model.appSearchText, prompt: "Filter apps or bundle IDs")
+            .overlay {
+                if isDropTargeted {
+                    RoundedRectangle(cornerRadius: 12)
+                        .strokeBorder(Color.accentColor, style: StrokeStyle(lineWidth: 2, dash: [6]))
+                        .background(Color.accentColor.opacity(0.08))
+                        .overlay {
+                            Label("Drop .app to Inspect", systemImage: "arrow.down.app")
+                                .font(.headline)
+                        }
+                        .padding(8)
+                }
+            }
+            .onDrop(of: [.fileURL], isTargeted: $isDropTargeted) { providers in
+                handleDrop(providers)
+            }
+
+            // Right: Inspector
+            Group {
+                if let app = model.selectedApp {
+                    AppInspectorView(app: app, model: model, confirmUninstall: $confirmUninstall)
+                } else {
+                    ContentUnavailableView(
+                        "Select an Application",
+                        systemImage: "app.badge.checkmark",
+                        description: Text("Choose an installed app or drag any .app bundle here to inspect its related files.")
+                    )
+                }
+            }
+            .frame(minWidth: 420, maxWidth: .infinity, maxHeight: .infinity)
+        }
+        .confirmationDialog(
+            "Move \(model.selectedArtifactIDs.count) item(s) to Trash?",
+            isPresented: $confirmUninstall,
+            titleVisibility: .visible
+        ) {
+            Button("Move to Trash (\(Formatting.byteString(model.selectedArtifactsSize)))", role: .destructive) {
+                Task { await model.trashSelectedArtifacts() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Files will be grouped safely in your Trash and recorded in Undo History.")
+        }
+    }
+
+    private func handleDrop(_ providers: [NSItemProvider]) -> Bool {
+        for provider in providers {
+            _ = provider.loadObject(ofClass: URL.self) { url, _ in
+                guard let url, url.pathExtension.lowercased() == "app" else { return }
+                Task { @MainActor in
+                    model.inspectExternalApp(at: url)
+                }
+            }
+        }
+        return true
+    }
+}
+
+private struct AppRowView: View {
+    let app: InstalledApp
+
+    var body: some View {
+        HStack(spacing: 10) {
+            AppIconImage(bundleURL: app.bundleURL, size: 32)
+
+            VStack(alignment: .leading, spacing: 2) {
+                HStack(spacing: 6) {
+                    Text(app.name)
+                        .fontWeight(.medium)
+                        .lineLimit(1)
+                    if app.isRunning {
+                        Circle()
+                            .fill(Color.green)
+                            .frame(width: 6, height: 6)
+                            .help("Currently running")
+                    }
+                }
+                Text(app.bundleIdentifier.isEmpty ? app.bundleURL.lastPathComponent : app.bundleIdentifier)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            }
+
+            Spacer()
+
+            VStack(alignment: .trailing, spacing: 2) {
+                Text(Formatting.byteString(app.sizeBytes))
+                    .font(.caption)
+                    .monospacedDigit()
+                Text(app.architecture.displayName)
+                    .font(.caption2)
+                    .foregroundStyle(app.architecture == .universal ? .blue : .secondary)
+            }
+        }
+        .padding(.vertical, 2)
+    }
+}
+
+private struct AppGridTile: View {
+    let app: InstalledApp
+    let isSelected: Bool
+
+    var body: some View {
+        VStack(spacing: 6) {
+            AppIconImage(bundleURL: app.bundleURL, size: 48)
+            Text(app.name)
+                .font(.caption)
+                .fontWeight(.medium)
+                .lineLimit(1)
+            Text(Formatting.byteString(app.sizeBytes))
+                .font(.caption2)
+                .foregroundStyle(.secondary)
+        }
+        .frame(maxWidth: .infinity)
+        .padding(10)
+        .background(isSelected ? Color.accentColor.opacity(0.16) : Color.secondary.opacity(0.06))
+        .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .strokeBorder(isSelected ? Color.accentColor : .clear, lineWidth: 1.5)
+        )
+    }
+}
+
+private struct AppInspectorView: View {
+    let app: InstalledApp
+    @Bindable var model: AppViewModel
+    @Binding var confirmUninstall: Bool
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack(alignment: .center, spacing: 14) {
+                AppIconImage(bundleURL: app.bundleURL, size: 56)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(spacing: 8) {
+                        Text(app.name)
+                            .font(.title2.weight(.semibold))
+                        Text(app.version)
+                            .font(.callout)
+                            .foregroundStyle(.secondary)
+                    }
+                    Text(app.bundleIdentifier)
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    HStack(spacing: 8) {
+                        BadgePill(text: app.architecture.displayName, tint: app.architecture == .universal ? .blue : .gray)
+                        BadgePill(text: app.source.displayName, tint: app.source == .homebrew ? .orange : (app.source == .appStore ? .purple : .secondary))
+                        if app.isRunning {
+                            BadgePill(text: "Running", tint: .green)
+                        }
+                    }
+                }
+
+                Spacer()
+
+                Button {
+                    NSWorkspace.shared.activateFileViewerSelecting([app.bundleURL])
+                } label: {
+                    Label("Finder", systemImage: "folder")
+                }
+            }
+            .padding(16)
+
+            // Sensitivity controls
+            HStack(spacing: 12) {
+                Text("Match mode:")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Picker("Sensitivity", selection: $model.sensitivity) {
+                    ForEach(ScanSensitivity.allCases) { s in
+                        Text(s.displayName).tag(s)
+                    }
+                }
+                .pickerStyle(.segmented)
+                .frame(width: 240)
+                .onChange(of: model.sensitivity) { _, _ in
+                    model.inspectApp(app)
+                }
+
+                Spacer()
+
+                Button("Select All") {
+                    model.selectedArtifactIDs = Set(model.relatedArtifacts.map(\.id))
+                }
+                .buttonStyle(.borderless)
+                Button("Select None") {
+                    model.selectedArtifactIDs.removeAll()
+                }
+                .buttonStyle(.borderless)
+            }
+            .padding(.horizontal, 16)
+            .padding(.bottom, 10)
+
+            Divider()
+
+            // Related files table
+            if model.isInspecting {
+                ProgressView("Scanning related files…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else {
+                List(model.relatedArtifacts) { item in
+                    HStack(spacing: 10) {
+                        Toggle("", isOn: Binding(
+                            get: { model.selectedArtifactIDs.contains(item.id) },
+                            set: { checked in
+                                if checked {
+                                    model.selectedArtifactIDs.insert(item.id)
+                                } else {
+                                    model.selectedArtifactIDs.remove(item.id)
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            HStack(spacing: 6) {
+                                Text(item.category.rawValue)
+                                    .font(.caption.weight(.semibold))
+                                BadgePill(
+                                    text: item.confidence.rawValue.capitalized,
+                                    tint: item.confidence == .exact ? .green : (item.confidence == .high ? .blue : .orange)
+                                )
+                                if item.requiresElevation {
+                                    Image(systemName: "lock.fill")
+                                        .font(.caption2)
+                                        .foregroundStyle(.secondary)
+                                        .help("Requires administrator permission")
+                                }
+                            }
+                            Text(item.url.path)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                        }
+
+                        Spacer()
+
+                        Text(Formatting.byteString(item.sizeBytes))
+                            .font(.callout)
+                            .monospacedDigit()
+
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                        } label: {
+                            Image(systemName: "magnifyingglass.circle")
+                        }
+                        .buttonStyle(.borderless)
+                    }
+                    .padding(.vertical, 3)
+                }
+                .listStyle(.inset)
+            }
+
+            Divider()
+
+            // Action bar
+            HStack {
+                Text("\(model.selectedArtifactIDs.count) of \(model.relatedArtifacts.count) selected · \(Formatting.byteString(model.selectedArtifactsSize))")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                if app.architecture == .universal {
+                    Button {
+                        Task { await model.thinApp(app) }
+                    } label: {
+                        Label("Thin to Apple Silicon", systemImage: "cpu")
+                    }
+                }
+                Button(role: .destructive) {
+                    confirmUninstall = true
+                } label: {
+                    Label("Move to Trash", systemImage: "trash")
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .disabled(model.selectedArtifactIDs.isEmpty)
+            }
+            .padding(14)
+        }
+    }
+}
+
+struct AppIconImage: View {
+    let bundleURL: URL
+    let size: CGFloat
+
+    var body: some View {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: bundleURL.path))
+            .resizable()
+            .interpolation(.high)
+            .frame(width: size, height: size)
+    }
+}
+
+struct BadgePill: View {
+    let text: String
+    let tint: Color
+
+    var body: some View {
+        Text(text)
+            .font(.caption2.weight(.medium))
+            .padding(.horizontal, 6)
+            .padding(.vertical, 2)
+            .background(tint.opacity(0.15))
+            .foregroundStyle(tint)
+            .clipShape(Capsule())
+    }
+}

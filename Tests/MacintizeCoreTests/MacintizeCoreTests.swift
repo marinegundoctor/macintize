@@ -1,0 +1,334 @@
+import Darwin
+import Foundation
+import Testing
+@testable import MacintizeCore
+
+@Suite("PathSafetyPolicy")
+struct PathSafetyPolicyTests {
+    @Test("Blocks critical OS and root paths")
+    func blocksSystemPaths() {
+        let blocked = [
+            "/",
+            "/Applications",
+            "/System",
+            "/System/Library/Kernels/kernel",
+            "/usr/bin/ls",
+            "/bin/sh",
+            "/etc/hosts",
+            "/private/var/db/receipts/com.apple.pkg.foo.plist"
+        ]
+        for path in blocked {
+            #expect(!PathSafetyPolicy.isValidForRemoval(path: path), "Should block \(path)")
+        }
+    }
+
+    @Test("Blocks personal user data trees and Library roots")
+    func blocksUserProtectedPaths() throws {
+        let fakeHome = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macintize-test-home-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: fakeHome, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: fakeHome) }
+
+        let blocked = [
+            fakeHome.path,
+            fakeHome.appendingPathComponent("Documents/taxes.pdf").path,
+            fakeHome.appendingPathComponent("Desktop").path,
+            fakeHome.appendingPathComponent(".ssh/id_ed25519").path,
+            fakeHome.appendingPathComponent("Library/Keychains/login.keychain-db").path,
+            fakeHome.appendingPathComponent("Library/Application Support").path
+        ]
+        for path in blocked {
+            #expect(!PathSafetyPolicy.isValidForRemoval(path: path, homeDirectory: fakeHome), "Should block \(path)")
+        }
+    }
+
+    @Test("Blocks symlink escape pointing into protected path")
+    func blocksSymlinkEscape() throws {
+        let fm = FileManager.default
+        let fakeHome = fm.temporaryDirectory.appendingPathComponent("macintize-sym-home-\(UUID().uuidString)")
+        let docs = fakeHome.appendingPathComponent("Documents")
+        let cache = fakeHome.appendingPathComponent("Library/Caches")
+        try fm.createDirectory(at: docs, withIntermediateDirectories: true)
+        try fm.createDirectory(at: cache, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: fakeHome) }
+
+        let secretFile = docs.appendingPathComponent("notes.txt")
+        try Data("secret".utf8).write(to: secretFile)
+
+        let evilLink = cache.appendingPathComponent("com.example.evil")
+        try fm.createSymbolicLink(at: evilLink, withDestinationURL: secretFile)
+
+        #expect(!PathSafetyPolicy.isValidForRemoval(path: evilLink.path, homeDirectory: fakeHome))
+    }
+
+    @Test("Allows normal app support item and CLI symlink")
+    func allowsSafePaths() throws {
+        let fm = FileManager.default
+        let fakeHome = fm.temporaryDirectory.appendingPathComponent("macintize-safe-home-\(UUID().uuidString)")
+        let target = fakeHome.appendingPathComponent("Library/Caches/com.example.TestApp")
+        try fm.createDirectory(at: target, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: fakeHome) }
+
+        #expect(PathSafetyPolicy.isValidForRemoval(path: target.path, homeDirectory: fakeHome))
+        #expect(PathSafetyPolicy.isValidForRemoval(
+            path: "/usr/local/bin/macintize",
+            allowSymlinkToProtectedTarget: true,
+            homeDirectory: fakeHome
+        ))
+    }
+}
+
+@Suite("RelatedFilesEngine")
+struct RelatedFilesEngineTests {
+    @Test("Uses strict delimiter boundaries so VSCode does not match VSCodeInsiders")
+    func delimiterBoundaryMatching() {
+        let target = RelatedFilesEngine.SearchTarget(
+            bundleIdentifier: "com.microsoft.VSCode",
+            appName: "Visual Studio Code"
+        )
+
+        #expect(RelatedFilesEngine.matchReason(
+            entryName: "com.microsoft.VSCode.plist",
+            target: target,
+            sensitivity: .strict
+        ) != nil)
+
+        #expect(RelatedFilesEngine.matchReason(
+            entryName: "com.microsoft.VSCode.helper",
+            target: target,
+            sensitivity: .strict
+        ) != nil)
+
+        #expect(RelatedFilesEngine.matchReason(
+            entryName: "com.microsoft.VSCodeInsiders.plist",
+            target: target,
+            sensitivity: .strict
+        ) == nil)
+    }
+
+    @Test("Short app names do not trigger false positive matches")
+    func shortAppNameGuard() {
+        let target = RelatedFilesEngine.SearchTarget(
+            bundleIdentifier: "dev.go.cli",
+            appName: "Go"
+        )
+
+        #expect(RelatedFilesEngine.matchReason(
+            entryName: "Google",
+            target: target,
+            sensitivity: .balanced
+        ) == nil)
+    }
+
+    @Test("Matches container metadata ID and App Groups")
+    func metadataAndAppGroupMatching() {
+        let target = RelatedFilesEngine.SearchTarget(
+            bundleIdentifier: "com.margun.SampleApp",
+            appName: "SampleApp",
+            appGroups: ["group.com.margun.shared"]
+        )
+
+        #expect(RelatedFilesEngine.matchReason(
+            entryName: "9F1C2A3B-0000-0000-0000-123456789ABC",
+            containerMetadataID: "com.margun.SampleApp",
+            target: target,
+            sensitivity: .strict
+        )?.confidence == .exact)
+
+        #expect(RelatedFilesEngine.matchReason(
+            entryName: "group.com.margun.shared",
+            target: target,
+            sensitivity: .strict
+        )?.confidence == .exact)
+    }
+}
+
+@Suite("OrphanScanner")
+struct OrphanScannerTests {
+    @Test("Excludes installed apps and detects only uninstalled leftovers")
+    func filtersInstalledAppsDeterministically() throws {
+        let fm = FileManager.default
+        let fakeHome = fm.temporaryDirectory.appendingPathComponent("macintize-orphan-\(UUID().uuidString)")
+        let prefs = fakeHome.appendingPathComponent("Library/Preferences")
+        try fm.createDirectory(at: prefs, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: fakeHome) }
+
+        try Data("a".utf8).write(to: prefs.appendingPathComponent("com.installed.ActiveApp.plist"))
+        try Data("b".utf8).write(to: prefs.appendingPathComponent("com.installed.ActiveApp.helper.plist"))
+        try Data("c".utf8).write(to: prefs.appendingPathComponent("com.removed.OldApp.plist"))
+
+        let orphans = OrphanScanner.scanOrphans(
+            installedBundleIDs: ["com.installed.activeapp"],
+            installedAppNames: ["activeapp"],
+            searchLocations: [(prefs, .preferences)],
+            homeDirectory: fakeHome
+        )
+
+        #expect(orphans.count == 1)
+        #expect(orphans.first?.inferredIdentifier == "com.removed.OldApp")
+    }
+}
+
+@Suite("MachOThinner")
+struct MachOThinnerTests {
+    @Test("Detects, dry-runs, and thins synthetic universal fat binary while preserving permissions")
+    func thinsSyntheticFatBinary() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("macintize-lipo-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let binURL = dir.appendingPathComponent("tool")
+        let armSlice = makeSingleArchSlice(cpuType: 0x0100_000C, payloadSize: 8192)
+        let intelSlice = makeSingleArchSlice(cpuType: 0x0100_0007, payloadSize: 12288)
+        let fat = makeFat32Binary(slices: [
+            (cpuType: 0x0100_0007, data: intelSlice),
+            (cpuType: 0x0100_000C, data: armSlice)
+        ])
+        try fat.write(to: binURL)
+        try fm.setAttributes([.posixPermissions: 0o755], ofItemAtPath: binURL.path)
+
+        #expect(MachOThinner.detectArchitecture(ofExecutable: binURL) == .universal)
+
+        let drySaved = try MachOThinner.thinBinary(at: binURL, keepArchitecture: .arm64, dryRun: true)
+        #expect(drySaved > 0)
+        #expect(MachOThinner.detectArchitecture(ofExecutable: binURL) == .universal)
+
+        let realSaved = try MachOThinner.thinBinary(at: binURL, keepArchitecture: .arm64, dryRun: false)
+        #expect(realSaved == drySaved)
+        #expect(MachOThinner.detectArchitecture(ofExecutable: binURL) == .arm64)
+
+        var sb = stat()
+        #expect(lstat(binURL.path, &sb) == 0)
+        #expect((sb.st_mode & 0o777) == 0o755)
+    }
+
+    @Test("Rejects malformed fat binary with out-of-bounds slice")
+    func rejectsOutOfBoundsSlice() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("macintize-lipo-bad-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        var data = Data()
+        data.appendBE(UInt32(0xCAFE_BABE))
+        data.appendBE(UInt32(1))
+        data.appendBE(UInt32(0x0100_000C))
+        data.appendBE(UInt32(0))
+        data.appendBE(UInt32(0x1000)) // offset past EOF
+        data.appendBE(UInt32(0x2000)) // size past EOF
+        data.appendBE(UInt32(14))
+
+        let badURL = dir.appendingPathComponent("malformed")
+        try data.write(to: badURL)
+
+        #expect(throws: MachOError.self) {
+            _ = try MachOThinner.inspectFatBinary(at: badURL)
+        }
+    }
+
+    private func makeSingleArchSlice(cpuType: UInt32, payloadSize: Int) -> Data {
+        var data = Data()
+        data.appendLE(UInt32(0xFEED_FACF))
+        data.appendLE(cpuType)
+        data.append(Data(count: payloadSize - 8))
+        return data
+    }
+
+    private func makeFat32Binary(slices: [(cpuType: UInt32, data: Data)]) -> Data {
+        let headerSize = 8 + (slices.count * 20)
+        var currentOffset = (headerSize + 4095) & ~4095
+        var out = Data()
+        out.appendBE(UInt32(0xCAFE_BABE))
+        out.appendBE(UInt32(slices.count))
+
+        var placed: [(offset: Int, data: Data)] = []
+        for slice in slices {
+            out.appendBE(slice.cpuType)
+            out.appendBE(UInt32(0))
+            out.appendBE(UInt32(currentOffset))
+            out.appendBE(UInt32(slice.data.count))
+            out.appendBE(UInt32(12))
+            placed.append((currentOffset, slice.data))
+            currentOffset = (currentOffset + slice.data.count + 4095) & ~4095
+        }
+
+        for entry in placed {
+            if out.count < entry.offset {
+                out.append(Data(count: entry.offset - out.count))
+            }
+            out.append(entry.data)
+        }
+        return out
+    }
+}
+
+@Suite("TrashAndUndoEngine")
+struct TrashAndUndoEngineTests {
+    @Test("Trashes and restores files cleanly via JSON ledger")
+    func trashAndRestoreRoundTrip() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-undo-\(UUID().uuidString)")
+        let fakeHome = root.appendingPathComponent("home")
+        let fakeTrash = fakeHome.appendingPathComponent(".Trash")
+        let ledger = root.appendingPathComponent("undo-ledger.json")
+        let appCache = fakeHome.appendingPathComponent("Library/Caches/com.example.Demo")
+        try fm.createDirectory(at: fakeTrash, withIntermediateDirectories: true)
+        try fm.createDirectory(at: appCache, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let file = appCache.appendingPathComponent("data.bin")
+        try Data("hello macintize".utf8).write(to: file)
+
+        let trashResult = await TrashAndUndoEngine.trash(
+            urls: [appCache],
+            label: "Demo App",
+            trashRoot: fakeTrash,
+            ledgerURL: ledger,
+            homeDirectory: fakeHome,
+            allowElevation: false
+        )
+        #expect(trashResult.movedCount == 1)
+        #expect(!fm.fileExists(atPath: file.path))
+        let batch = try #require(trashResult.batch)
+
+        let restoreResult = await TrashAndUndoEngine.restore(
+            batch: batch,
+            ledgerURL: ledger,
+            allowElevation: false
+        )
+        #expect(restoreResult.restoredCount == 1)
+        #expect(fm.fileExists(atPath: file.path))
+        #expect(TrashAndUndoEngine.loadLedger(from: ledger).isEmpty)
+    }
+}
+
+@Suite("DeepLinkCodec")
+struct DeepLinkCodecTests {
+    @Test("Round-trips tricky paths with spaces, &, #, ?, %, and Unicode")
+    func roundTripsSpecialCharacters() throws {
+        let path = "/Applications/Café & More #1? 100%.app"
+        let url = try #require(DeepLinkCodec.inspectURL(forAppAt: URL(fileURLWithPath: path), source: "finder"))
+        let parsed = try #require(DeepLinkCodec.parse(url))
+        #expect(parsed == .inspectApp(path: URL(fileURLWithPath: path), source: "finder"))
+    }
+
+    @Test("Rejects unknown schemes and destructive hosts")
+    func rejectsInvalidLinks() {
+        #expect(DeepLinkCodec.parse(URL(string: "macintize://resetSettings")!) == nil)
+        #expect(DeepLinkCodec.parse(URL(string: "https://example.com/inspect?path=/Applications/Foo.app")!) == nil)
+        #expect(DeepLinkCodec.parse(URL(string: "macintize://inspect?path=relative/Foo.app")!) == nil)
+    }
+}
+
+private extension Data {
+    mutating func appendBE(_ value: UInt32) {
+        var be = value.bigEndian
+        Swift.withUnsafeBytes(of: &be) { append(contentsOf: $0) }
+    }
+
+    mutating func appendLE(_ value: UInt32) {
+        var le = value.littleEndian
+        Swift.withUnsafeBytes(of: &le) { append(contentsOf: $0) }
+    }
+}

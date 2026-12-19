@@ -1,0 +1,11 @@
+// Production Developer ID signing configuration
+// Set your Apple Developer Team ID once approved:
+//   DEVELOPMENT_TEAM = XXXXXXXXXX
+CODE_SIGN_STYLE = Automatic
+DEVELOPMENT_TEAM =
+CODE_SIGN_IDENTITY = Developer ID Application
+ENABLE_HARDENED_RUNTIME = YES
+OTHER_CODE_SIGN_FLAGS = --timestamp --options=runtime
+SWIFT_ACTIVE_COMPILATION_CONDITIONS = $(inherited) MACINTIZE_DEVELOPER_ID
+
+#include? "LocalOverrides.xcconfig"
