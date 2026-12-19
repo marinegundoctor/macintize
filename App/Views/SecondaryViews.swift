@@ -63,11 +63,28 @@ struct OrphansView: View {
             }
 
             Divider()
-            HStack {
-                Text("\(model.selectedOrphanIDs.count) selected · \(Formatting.byteString(selectedBytes))")
+            HStack(spacing: 10) {
+                Text("\(model.selectedOrphanIDs.count) of \(model.orphans.count) selected · \(Formatting.byteString(selectedBytes))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
+                Button("Select All") {
+                    model.selectedOrphanIDs = Set(model.orphans.map(\.id))
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(model.orphans.isEmpty || model.selectedOrphanIDs.count == model.orphans.count || model.isScanningOrphans)
+                .help("Select every detected orphaned item")
+
+                Button("Select None") {
+                    model.selectedOrphanIDs.removeAll()
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(model.selectedOrphanIDs.isEmpty)
+                .help("Deselect all orphaned items")
+
                 Button(role: .destructive) {
                     confirmTrash = true
                 } label: {
@@ -75,6 +92,7 @@ struct OrphansView: View {
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
+                .fixedSize()
                 .disabled(model.selectedOrphanIDs.isEmpty)
                 .help("Move checked orphaned items to Trash")
             }
