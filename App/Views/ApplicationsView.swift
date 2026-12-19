@@ -56,9 +56,11 @@ struct ApplicationsView: View {
 
                         Spacer()
 
-                        Text("\(model.filteredApps.count)")
+                        Text("\(model.filteredApps.count) apps")
                             .font(.caption.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .fixedSize()
                             .help("Number of matching applications")
                     }
                     .padding(10)
@@ -95,7 +97,7 @@ struct ApplicationsView: View {
                         .listStyle(.inset)
                     }
                 }
-                .frame(minWidth: 320, idealWidth: 390, maxWidth: 520)
+                .frame(minWidth: 350, idealWidth: 400, maxWidth: 520)
                 .searchable(text: $model.appSearchText, prompt: "Filter apps or bundle IDs")
                 .overlay {
                     if isDropTargeted {
@@ -125,7 +127,7 @@ struct ApplicationsView: View {
                         )
                     }
                 }
-                .frame(minWidth: 440, maxWidth: .infinity, maxHeight: .infinity)
+                .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
             }
         }
         .confirmationDialog(
@@ -294,13 +296,17 @@ private struct AppInspectorView: View {
                 Button("Select All") {
                     model.selectedArtifactIDs = Set(model.relatedArtifacts.map(\.id))
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
                 .help("Select every discovered file and folder")
 
                 Button("Select None") {
                     model.selectedArtifactIDs.removeAll()
                 }
-                .buttonStyle(.borderless)
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .fixedSize()
                 .help("Deselect all discovered items")
             }
             .padding(.horizontal, 16)

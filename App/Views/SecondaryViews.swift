@@ -177,11 +177,26 @@ struct ThinnerView: View {
             }
 
             Divider()
-            HStack {
+            HStack(spacing: 10) {
                 Text("\(model.selectedThinnerApps.count) selected · Projected savings: \(Formatting.byteString(model.projectedSelectedThinSavings))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                    .lineLimit(1)
                 Spacer()
+                Button("Unselect All") {
+                    model.unselectAllThinner()
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.selectedThinnerIDs.isEmpty || model.isThinning)
+                .help("Deselect all checked apps without clearing dry-run estimates")
+
+                Button("Reset Dry Runs") {
+                    model.resetThinnerDryRuns()
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.thinnerReports.isEmpty || model.isThinning || model.isDryRunningAll)
+                .help("Clear all dry-run estimates and reset selection")
+
                 Button {
                     showBatchConfirmSheet = true
                 } label: {

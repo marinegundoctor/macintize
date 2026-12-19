@@ -461,6 +461,16 @@ final class AppViewModel {
         )
     }
 
+    func unselectAllThinner() {
+        selectedThinnerIDs.removeAll()
+    }
+
+    func resetThinnerDryRuns() {
+        thinnerReports.removeAll()
+        selectedThinnerIDs.removeAll()
+        setStatus("Cleared all dry-run results.", section: .thinner)
+    }
+
     func scanDevCaches() async {
         isScanningCaches = true
         defer { isScanningCaches = false }

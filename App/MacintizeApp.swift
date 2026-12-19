@@ -10,7 +10,7 @@ struct MacintizeApp: App {
     var body: some Scene {
         WindowGroup("macintize") {
             ContentView(model: model)
-                .frame(minWidth: 980, minHeight: 640)
+                .frame(minWidth: 1080, minHeight: 660)
                 .task {
                     await model.bootstrap()
                 }
