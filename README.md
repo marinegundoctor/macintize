@@ -1,19 +1,52 @@
 # macintize
 
-A clean-room, native **Swift 6** macOS app cleaner, uninstaller, and system maintenance utility built specifically for **Apple Silicon** and **macOS 26+**.
+[![Latest Release](https://img.shields.io/github/v/release/marinegundoctor/macintize?style=flat-square)](https://github.com/marinegundoctor/macintize/releases/latest)
+[![License: MIT](https://img.shields.io/badge/license-MIT-blue?style=flat-square)](LICENSE)
+[![macOS 26+](https://img.shields.io/badge/macOS-26%2B-black?style=flat-square&logo=apple)](https://github.com/marinegundoctor/macintize)
+[![Apple Silicon](https://img.shields.io/badge/arch-arm64-informational?style=flat-square)](https://github.com/marinegundoctor/macintize)
+[![Zero Dependencies](https://img.shields.io/badge/dependencies-0-brightgreen?style=flat-square)](Package.swift)
 
-**License:** MIT License (`Copyright (c) 2026 Margun`) — 100% original code, zero third-party dependencies, and zero Apple private frameworks.
+A fast, open-source macOS app cleaner, uninstaller, and system maintenance utility built from scratch in **Swift 6** for **Apple Silicon (`arm64`)** and **macOS 26+**.
+
+Created as a modern, actively maintained alternative to older cleaners (like Pearcleaner and AppCleaner), **macintize** focuses on speed, safety, and auditability: **100% original code, zero third-party dependencies, zero Apple private frameworks**, and an MIT license.
+
+## Install
+
+### Homebrew (Recommended)
+
+```zsh
+brew install --cask marinegundoctor/tap/macintize
+```
+
+This installs both `macintize.app` and the `macintize` CLI tool on your `PATH`.
+
+### Direct Download
+
+Download `macintize-<version>-arm64.dmg` (or `.zip` and `SHA256SUMS.txt`) from the [Latest Release](https://github.com/marinegundoctor/macintize/releases/latest), then drag `macintize.app` into `/Applications`.
+
+### First-Launch Note (Gatekeeper)
+
+Builds are currently **ad-hoc signed** while Apple Developer Program verification is pending, so macOS Gatekeeper will quarantine downloaded copies. After installing, clear the quarantine attribute once in Terminal:
+
+```zsh
+xattr -cr /Applications/macintize.app
+```
+
+*(Alternatively, try opening `macintize` once, then click **Open Anyway** in **System Settings → Privacy & Security**.)*
+
+Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will follow once Apple Developer verification completes.
 
 ## Features
 
-- **Applications & Related-File Inspector:** Concurrent app inventory (Direct, App Store, Homebrew, running state, architecture, allocated disk size), drag-and-drop `.app` inspection, and three matching modes (`Strict`, `Balanced`, `Deep`) using delimiter-aware bundle ID matching, `Security.framework` entitlement extraction, and O(1) sandbox container metadata indexing.
+- **Applications & Related-File Inspector:** Concurrent app inventory with filters (Direct, App Store, Homebrew, running state, architecture, allocated disk size), drag-and-drop `.app` inspection, and three matching modes (`Strict`, `Balanced`, `Deep`) using delimiter-aware bundle ID matching, `Security.framework` entitlement extraction, and O(1) sandbox container metadata indexing.
 - **Safe Trash & Undo History:** Moves user-writable items directly as the current user (never creating root-owned folders in `~/.Trash`), groups removals into `~/.Trash/macintize-<App>-<Timestamp>/`, and records every batch in `~/Library/Application Support/com.margun.macintize/undo-ledger.json` for one-click restoration.
-- **Orphaned Library Scanner:** Awaits the complete installed app inventory (including system apps and embedded helpers/login items) before evaluating reverse-DNS entries in user `Library` folders.
-- **Universal Binary Thinner:** Pure-Swift `FAT_MAGIC` / `FAT_MAGIC_64` parser with overflow-safe bounds checks, dry-run byte estimation, 1 MB streamed slice extraction, atomic replacement preserving POSIX permissions, and optional ad-hoc re-signing.
+- **Orphaned Library Scanner:** Awaits the complete installed app inventory (including system apps and embedded helpers/login items) before evaluating reverse-DNS entries in user `Library` folders, with **Select All** / **Select None** controls and live selected-size totals.
+- **Universal Binary Thinner:** Pure-Swift `FAT_MAGIC` / `FAT_MAGIC_64` parser with overflow-safe bounds checks, **dry-run multi-select batch thinning** with confirmation summary, 1 MB streamed slice extraction, atomic replacement preserving POSIX permissions, and optional ad-hoc re-signing.
 - **Developer Caches Cleaner:** Scans Xcode (`DerivedData`, `Archives`, `iOS DeviceSupport`, Simulator caches), SwiftPM, CocoaPods, npm, pnpm, Yarn, Bun, Cargo, Go, pip, uv, Gradle, and Homebrew downloads.
 - **Launch Services Manager:** Inspects User Agents, Global Agents, and Global Daemons, highlights entries whose target binary is missing, and unloads/trashes stale plists.
 - **Third-Party Installer Receipts:** Uses documented `/usr/sbin/pkgutil` to inspect installed file lists and forget receipts.
 - **Homebrew Manager:** Lists formulae/casks and outdated versions, runs upgrade/uninstall/cleanup, and manages an optional daily auto-update LaunchAgent (`com.margun.macintize.brew-autoupdate`) logging to `~/Library/Logs/macintize/brew-autoupdate.log`.
+- **Savings Statistics:** Tracks reclaimed space over today, week, month, and all-time from local action logs.
 - **Trash Watcher (Sentinel) & Finder Extension:** Optional `FSEvents` agent watching `~/.Trash` for removed `.app` bundles and a sandboxed Finder Sync context menu extension (`Uninstall with macintize`) using percent-encoded `macintize://inspect?path=...` deep links.
 - **Full CLI (`macintize`):** Scriptable command-line interface with `--dry-run`, `--yes`, and `--json` support.
 
@@ -21,10 +54,11 @@ A clean-room, native **Swift 6** macOS app cleaner, uninstaller, and system main
 
 - **No Shell Command Strings:** All subprocess calls execute binaries directly via argument arrays (`SubprocessRunner`), draining stdout and stderr concurrently before waiting for exit to avoid 64 KB pipe-buffer deadlocks.
 - **Structured Privileged Operations:** Both the `SMAppService` XPC daemon (`com.margun.macintize.helper`) and local authorized runner (`com.margun.macintize.privileged-runner`) accept only typed JSON `PrivilegedOperationRequest` values — never arbitrary shell commands.
-- **Kernel `audit_token_t` XPC Verification:** XPC connections are verified using `audit_token_t` and a strict designated requirement (`anchor apple generic`, bundle ID, and Team ID). Ad-hoc/unsigned builds fail closed.
+- **No Request/Response Temp-File Races:** The local authorized runner receives payloads inline via `--request-base64` (or a SHA-256-verified `0600` manifest for oversized batches), validates caller UID/GID against `getuid()`/`getgid()` and `getpwuid`, and returns JSON directly over `stdout`.
+- **Kernel `audit_token_t` XPC Verification:** XPC connections are verified using `audit_token_t` and a strict designated requirement (`anchor apple generic`, bundle ID, and Team ID automatically derived from the running binary's own Apple-anchored code signature via `SecCodeCopySelf`). Ad-hoc/unsigned builds fail closed.
+- **Blocked Privileged Restores:** Privileged Trash restores cannot write into system autostart or privileged binary directories (`/Library/LaunchDaemons/`, `/Library/LaunchAgents/`, `/Library/PrivilegedHelperTools/`, `/usr/local/bin/`).
 - **No Plaintext Password Caching or Broadcasts:** Zero Keychain sudo password storage and zero `DistributedNotificationCenter` password IPC.
-- **Hardened Path Safety Policy:** Checks `lstat`, canonical parent `realpath`, SIP `UF_RESTRICTED` flags, OS/root trees, and personal user directories (`~/Desktop`, `~/Documents`, `~/Downloads`, `~/.ssh`, Keychains, Mail, Messages, Photos).
-- **Private Temp Directories:** Temporary manifests use `0700` per-user directories under `FileManager.default.temporaryDirectory` (never world-writable `/tmp`).
+- **Hardened Path Safety Policy:** Checks `lstat`, canonical parent `realpath`, SIP `UF_RESTRICTED` flags, OS/root trees, and personal user directories (`~/Desktop`, `~/Documents`, `~/Downloads`, `~/.ssh`, Keychains, Mail, Messages, Photos). `MachOThinner` refuses symlinks and validates every candidate binary stays within the `.app` bundle.
 
 ## Requirements
 
@@ -35,7 +69,7 @@ A clean-room, native **Swift 6** macOS app cleaner, uninstaller, and system main
 ## Building & Testing
 
 ### Swift Package & Unit Tests
-```bash
+```zsh
 swift test
 swift build -c release
 ```
@@ -43,19 +77,20 @@ swift build -c release
 ### Full macOS App Bundle (Local Ad-Hoc Signing)
 By default, `macintize.xcodeproj` uses `Config/Local.xcconfig` so it builds and ad-hoc signs all targets cleanly without requiring a paid Apple Developer account:
 
-```bash
-xcodebuild -project macintize.xcodeproj -scheme macintize -configuration Debug -destination "platform=macOS,arch=arm64" build
+```zsh
+xcodebuild -project macintize.xcodeproj -scheme macintize -configuration Release -xcconfig Config/Local.xcconfig build
 ```
 
 ### Switching to Developer ID Signing
 Once your Apple Developer account is active:
 1. Set `DEVELOPMENT_TEAM = YOUR_TEAM_ID` in `Config/LocalOverrides.xcconfig` (git-ignored) or `Config/DeveloperID.xcconfig`.
 2. Switch the project's base configuration reference from `Config/Local.xcconfig` to `Config/DeveloperID.xcconfig`.
-3. Add `MacintizeTeamID = $(DEVELOPMENT_TEAM)` to `App/Info.plist` to enable `SMAppService` LaunchDaemon XPC verification.
+
+Both `macintize.app` and `com.margun.macintize.helper` automatically derive the expected Team ID from their Apple-anchored code signatures via `SecCodeCopySelf` — no manual `Info.plist` Team ID key is required.
 
 ## CLI Usage
 
-```bash
+```zsh
 macintize apps [--json]
 macintize inspect <app-path-or-name> [--sensitivity strict|balanced|deep] [--json]
 macintize uninstall <app-path-or-name> [--app-only] [--dry-run] [--yes] [--json]
@@ -67,6 +102,14 @@ macintize receipts [--inspect <package-id>] [--json]
 macintize undo [--list | --restore <batch-id>] [--json]
 macintize doctor [--json]
 ```
+
+## Contributing
+
+Contributions, bug reports, and feature requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
+
+## License
+
+MIT License — `Copyright (c) 2026 Margun`. See [LICENSE](LICENSE).
 
 ## Bundle Identifiers
 
