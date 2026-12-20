@@ -103,6 +103,10 @@ macintize undo [--list | --restore <batch-id>] [--json]
 macintize doctor [--json]
 ```
 
+## Roadmap
+
+See [ROADMAP.md](ROADMAP.md) for planned features—including full `View` menu navigation, an onboarding permissions wizard, an interactive guided tour, and notarized Developer ID releases.
+
 ## Contributing
 
 Contributions, bug reports, and feature requests are welcome! See [CONTRIBUTING.md](CONTRIBUTING.md) to get started.
