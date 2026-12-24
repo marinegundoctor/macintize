@@ -2,6 +2,14 @@
 
 This roadmap tracks planned features and polish for **macintize**. Priorities may shift based on community feedback—feel free to open a [GitHub Issue](https://github.com/marinegundoctor/macintize/issues) or review [CONTRIBUTING.md](CONTRIBUTING.md) if you'd like to help build any of these!
 
+## Planned Features
+
+- [ ] **Graphical Disk Space Visualizer**  
+  A fully featured, native disk-space visualization tool integrated directly into `macintize`:
+  - Fast, concurrent folder/volume scanner with interactive visual breakdown (sunburst and/or treemap view) and breadcrumb drill-down navigation.
+  - Instant hover inspection, file-type/category color coding, largest-file/folder ranking, Reveal in Finder, and Quick Look preview.
+  - Full integration with `macintize`'s safety stack: `PathSafetyPolicy` protection (blocking system/SIP/personal traps), safe **Move to Trash**, **Undo History** restoration, and **Summary** space-savings tracking.
+
 ## Distribution & Signing (Pending Apple Developer Program)
 
 - [ ] **Developer ID Signing & Notarization**  
