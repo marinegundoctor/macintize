@@ -8,7 +8,7 @@
 
 A fast, open-source macOS app cleaner, uninstaller, and system maintenance utility built from scratch in **Swift 6** for **Apple Silicon (`arm64`)** and **macOS 26+**.
 
-Created as a modern, actively maintained alternative to older cleaners (like Pearcleaner and AppCleaner), **macintize** focuses on speed, safety, and auditability: **100% original code, zero third-party dependencies, zero Apple private frameworks**, and an MIT license.
+Created as a modern, actively maintained alternative to older cleaners (like Pearcleaner and AppCleaner), **macintize** focuses on speed, safety, and auditability using **100% original code, no third-party dependencies, and no Apple private frameworks**. MIT license.
 
 <p align="center">
   <img src="docs/images/universal-thinner.png" alt="macintize Universal Binary Thinner showing dry-run multi-select batch savings" width="880">
