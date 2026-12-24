@@ -93,7 +93,7 @@ struct OnboardingWizardView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .padding(.top, 1)
-                        Text("Upgrading an ad-hoc build? macOS ties permissions to each ad-hoc build signature. If macintize is already listed and ON, select it, click − to remove the old entry, click + to add /Applications/macintize.app, then accept Quit & Reopen.")
+                        Text("If the dot fails to turn green (especially after an update): macOS ties permissions to each ad-hoc build. If macintize is already listed and ON, select it, click − to remove the old entry, click + to add /Applications/macintize.app, then accept Quit & Reopen.")
                             .font(.caption)
                             .foregroundStyle(.secondary)
                             .fixedSize(horizontal: false, vertical: true)

@@ -36,7 +36,7 @@ xattr -cr /Applications/macintize.app
 
 Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will follow once Apple Developer verification completes.
 
-**Upgrading an ad-hoc build with Full Disk Access:** Because ad-hoc builds have no Developer ID Team certificate, macOS ties Full Disk Access to each build's individual code hash. After upgrading (e.g., via Homebrew), if macintize still shows **Limited Access** even though it is toggled ON in **System Settings → Privacy & Security → Full Disk Access**, select the existing `macintize` row, click **`−`** to remove it, click **`+`** to re-add `/Applications/macintize.app`, and accept **Quit & Reopen**. *(Developer ID builds will preserve permissions automatically across updates.)*
+**If the dot fails to turn green after an update (Ad-Hoc Builds):** Because ad-hoc builds have no Developer ID Team certificate, macOS ties Full Disk Access to each build's individual code hash. If macintize still shows **Limited Access** even though it is toggled ON in **System Settings → Privacy & Security → Full Disk Access**, select the existing `macintize` row, click **`−`** to remove it, click **`+`** to re-add `/Applications/macintize.app`, and accept **Quit & Reopen**. *(Developer ID builds will preserve permissions automatically across updates.)*
 
 ## Features
 

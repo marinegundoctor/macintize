@@ -63,7 +63,7 @@ struct ContentView: View {
                                 Text(
                                     model.doctorReport?.hasFullDiskAccess == true
                                         ? "macintize has full visibility into protected Library folders and sandbox containers."
-                                        : "Enable macintize in System Settings → Privacy & Security → Full Disk Access, then accept macOS's Quit & Reopen prompt so the indicator should turn green.\n\nUpgrading an ad-hoc build? If macintize is already listed and ON, select it, click − to remove the old entry, click + to add /Applications/macintize.app, then reopen."
+                                        : "Enable macintize in System Settings → Privacy & Security → Full Disk Access, then accept macOS's Quit & Reopen prompt so the indicator should turn green.\n\nIf the dot fails to turn green (especially after an update) and macintize is already listed and ON, select it, click − to remove the old entry, click + to add /Applications/macintize.app, then reopen."
                                 )
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
