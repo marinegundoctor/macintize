@@ -10,6 +10,16 @@ struct ContentView: View {
         NavigationSplitView {
             List(SidebarSection.allCases, selection: $model.selectedSection) { section in
                 Label(section.rawValue, systemImage: section.systemImage)
+                    .padding(.vertical, 2)
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 6)
+                            .stroke(
+                                (model.activeTourStep != nil && model.activeTourStep != .permissionsFooter && section == model.selectedSection)
+                                    ? Color.accentColor
+                                    : Color.clear,
+                                lineWidth: 2
+                            )
+                    )
                     .tag(section)
             }
             .navigationSplitViewColumnWidth(min: 205, ideal: 225, max: 260)
@@ -50,23 +60,33 @@ struct ContentView: View {
                             VStack(alignment: .leading, spacing: 10) {
                                 Text(model.doctorReport?.hasFullDiskAccess == true ? "Full Disk Access Granted" : "Full Disk Access Not Granted")
                                     .font(.headline)
-                                Text("macOS restricts access to protected Library/Containers and TCC databases until macintize is enabled in System Settings → Privacy & Security → Full Disk Access.")
+                                Text(
+                                    model.doctorReport?.hasFullDiskAccess == true
+                                        ? "macintize has full visibility into protected Library folders and sandbox containers."
+                                        : "macOS restricts access to protected Library/Containers and TCC databases until macintize is enabled in System Settings → Privacy & Security → Full Disk Access. After toggling it ON, accept macOS's Quit & Reopen prompt so the indicator turns green."
+                                )
                                     .font(.caption)
                                     .foregroundStyle(.secondary)
                                     .fixedSize(horizontal: false, vertical: true)
                                 HStack {
+                                    Button("Setup Wizard…") {
+                                        showPermissionsPopover = false
+                                        model.openOnboardingWizard()
+                                    }
+                                    .buttonStyle(.bordered)
                                     Spacer()
-                                    Button("Open Full Disk Access Settings") {
-                                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                                            NSWorkspace.shared.open(url)
+                                    Button("Open Settings") {
+                                        if model.doctorReport?.hasFullDiskAccess != true {
+                                            model.markExpectingRestartForPermissions()
                                         }
+                                        model.openFullDiskAccessSettings()
                                         showPermissionsPopover = false
                                     }
                                     .buttonStyle(.borderedProminent)
                                 }
                             }
                             .padding(14)
-                            .frame(width: 310)
+                            .frame(width: 340)
                         }
 
                         Spacer()
@@ -78,6 +98,14 @@ struct ContentView: View {
                 }
                 .padding(.horizontal, 14)
                 .padding(.vertical, 10)
+                .overlay(
+                    RoundedRectangle(cornerRadius: 8)
+                        .stroke(
+                            model.activeTourStep == .permissionsFooter ? Color.accentColor : Color.clear,
+                            lineWidth: 2
+                        )
+                        .padding(4)
+                )
             }
         } detail: {
             VStack(spacing: 0) {
@@ -128,7 +156,35 @@ struct ContentView: View {
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
             }
+            .overlay(alignment: model.activeTourStep == .permissionsFooter ? .bottomLeading : .bottomTrailing) {
+                if let step = model.activeTourStep {
+                    GuidedTourOverlayCard(
+                        step: step,
+                        totalSteps: GuidedTourStep.allCases.count,
+                        onPrevious: {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                model.previousGuidedTourStep()
+                            }
+                        },
+                        onNext: {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                model.advanceGuidedTour()
+                            }
+                        },
+                        onSkip: {
+                            withAnimation(.easeInOut(duration: 0.18)) {
+                                model.finishGuidedTour()
+                            }
+                        }
+                    )
+                    .padding(20)
+                    .transition(.opacity.combined(with: .scale(scale: 0.97)))
+                }
+            }
             .navigationTitle(model.selectedSection.rawValue)
+        }
+        .sheet(isPresented: $model.showOnboardingWizard) {
+            OnboardingWizardView(model: model)
         }
     }
 }

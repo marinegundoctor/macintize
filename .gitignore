@@ -21,3 +21,6 @@ xcuserdata/
 
 # Local signing overrides
 Config/LocalOverrides.xcconfig
+
+# Release artifacts
+build/

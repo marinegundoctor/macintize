@@ -30,7 +30,8 @@ struct MacintizeApp: App {
                 }
                 .keyboardShortcut("r", modifiers: .command)
             }
-            CommandMenu("View") {
+            CommandGroup(after: .sidebar) {
+                Divider()
                 Button("Applications") { model.selectedSection = .applications }
                     .keyboardShortcut("1", modifiers: .command)
                 Button("Orphaned Files") { model.selectedSection = .orphans }
@@ -39,9 +40,26 @@ struct MacintizeApp: App {
                     .keyboardShortcut("3", modifiers: .command)
                 Button("Developer Caches") { model.selectedSection = .devCaches }
                     .keyboardShortcut("4", modifiers: .command)
+                Button("Launch Services") { model.selectedSection = .launchServices }
+                    .keyboardShortcut("5", modifiers: .command)
+                Button("Installer Receipts") { model.selectedSection = .receipts }
+                    .keyboardShortcut("6", modifiers: .command)
+                Button("Homebrew") { model.selectedSection = .homebrew }
+                    .keyboardShortcut("7", modifiers: .command)
+                Button("Undo History") { model.selectedSection = .undoHistory }
+                    .keyboardShortcut("8", modifiers: .command)
                 Divider()
-                Button("Cleaning Statistics") { model.selectedSection = .statistics }
-                    .keyboardShortcut("s", modifiers: [.command, .shift])
+                Button("Statistics") { model.selectedSection = .statistics }
+                    .keyboardShortcut("9", modifiers: .command)
+            }
+            CommandGroup(after: .help) {
+                Divider()
+                Button("Permissions Setup Wizard…") {
+                    model.openOnboardingWizard()
+                }
+                Button("Start Guided Tour") {
+                    model.startGuidedTour()
+                }
             }
         }
 

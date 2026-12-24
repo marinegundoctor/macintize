@@ -66,9 +66,18 @@ struct SettingsView: View {
                         Text(model.doctorReport?.hasFullDiskAccess == true ? "Granted" : "Not Granted")
                             .foregroundStyle(model.doctorReport?.hasFullDiskAccess == true ? .green : .orange)
                     }
-                    Button("Open Full Disk Access Settings") {
-                        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
-                            NSWorkspace.shared.open(url)
+                    HStack {
+                        Button("Open Full Disk Access Settings") {
+                            if model.doctorReport?.hasFullDiskAccess != true {
+                                model.markExpectingRestartForPermissions()
+                            }
+                            model.openFullDiskAccessSettings()
+                        }
+                        Button("Permissions Setup Wizard…") {
+                            model.openOnboardingWizard()
+                        }
+                        Button("Start Guided Tour") {
+                            model.startGuidedTour()
                         }
                     }
                 }

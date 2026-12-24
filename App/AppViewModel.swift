@@ -61,13 +61,103 @@ struct StatusBanner: Equatable {
     let section: SidebarSection?
 }
 
+enum GuidedTourStep: Int, CaseIterable, Identifiable {
+    case welcome = 0
+    case applications
+    case orphans
+    case thinner
+    case systemTools
+    case undoHistory
+    case statistics
+    case permissionsFooter
+
+    var id: Int { rawValue }
+
+    var targetSection: SidebarSection {
+        switch self {
+        case .welcome, .applications, .permissionsFooter: return .applications
+        case .orphans: return .orphans
+        case .thinner: return .thinner
+        case .systemTools: return .devCaches
+        case .undoHistory: return .undoHistory
+        case .statistics: return .statistics
+        }
+    }
+
+    var title: String {
+        switch self {
+        case .welcome: return "Welcome to macintize"
+        case .applications: return "Applications & Match Modes"
+        case .orphans: return "Orphaned Library Files"
+        case .thinner: return "Universal Binary Thinner"
+        case .systemTools: return "Developer & System Maintenance"
+        case .undoHistory: return "Safe Trash & Undo History"
+        case .statistics: return "Cleaning Statistics"
+        case .permissionsFooter: return "Access Status & Settings"
+        }
+    }
+
+    var icon: String {
+        switch self {
+        case .welcome: return "sparkles.rectangle.stack"
+        case .applications: return "square.grid.2x2"
+        case .orphans: return "sparkles"
+        case .thinner: return "cpu"
+        case .systemTools: return "hammer"
+        case .undoHistory: return "arrow.uturn.backward.circle"
+        case .statistics: return "chart.bar.xaxis"
+        case .permissionsFooter: return "lock.shield"
+        }
+    }
+
+    var message: String {
+        switch self {
+        case .welcome:
+            return "Everything you need lives in the sidebar and the View menu (⌘1–⌘9). By default, macintize moves files to Trash instead of deleting them permanently so you can always review or undo."
+        case .applications:
+            return "Filter by Universal, App Store, Homebrew, or running apps—or drag any .app onto the window. Pick Strict, Balanced, or Deep match mode to control how aggressively related files are discovered."
+        case .orphans:
+            return "Scan user Library folders against your full installed app inventory to find leftovers from uninstalled apps. Use Select All / Select None and the live size readout before moving items to Trash."
+        case .thinner:
+            return "Strip unused Intel architecture slices from Universal apps on Apple Silicon. Run Dry Run (or Dry Run All) first to unlock multi-select checkboxes and review projected savings before thinning."
+        case .systemTools:
+            return "Clean build caches in Developer Caches (⌘4), remove broken Launch Services plists (⌘5), inspect or forget Installer Receipts (⌘6), and manage Homebrew packages and auto-updates (⌘7)."
+        case .undoHistory:
+            return "Every removal batch is grouped inside ~/.Trash and logged locally for one-click restoration. For security, restoring into system autostart directories like /Library/LaunchDaemons stays manual."
+        case .statistics:
+            return "Track space reclaimed over Today, Week, Month, and All Time from local action logs. No telemetry or analytics ever leave your Mac."
+        case .permissionsFooter:
+            return "The bottom-left indicator shows Full Disk Access (green) or Limited Access (orange)—click it anytime to open System Settings or reopen the setup wizard. Use Settings (⌘,) for the Trash Watcher (Sentinel), CLI symlink, and Finder Extension."
+        }
+    }
+
+    var shortcutHint: String? {
+        switch self {
+        case .welcome: return "View menu: ⌘1–⌘9"
+        case .applications: return "⌘1"
+        case .orphans: return "⌘2"
+        case .thinner: return "⌘3"
+        case .systemTools: return "⌘4 – ⌘7"
+        case .undoHistory: return "⌘8"
+        case .statistics: return "⌘9"
+        case .permissionsFooter: return "Settings: ⌘,"
+        }
+    }
+}
+
 @MainActor
 @Observable
 final class AppViewModel {
     static let shared = AppViewModel()
 
+    @ObservationIgnored private let onboardingCompleteKey = "macintize.hasCompletedOnboarding"
+    @ObservationIgnored private let pendingTourAfterRestartKey = "macintize.pendingGuidedTourAfterRestart"
+    @ObservationIgnored private let guidedTourCompleteKey = "macintize.hasCompletedGuidedTour"
+
     var selectedSection: SidebarSection = .applications
     var statusBanner: StatusBanner?
+    var showOnboardingWizard = false
+    var activeTourStep: GuidedTourStep? = nil
 
     // Applications
     var apps: [InstalledApp] = []
@@ -204,6 +294,71 @@ final class AppViewModel {
         sentinelEnabled = (SMAppService.agent(plistName: MacintizeConstants.sentinelPlistName).status == .enabled)
         await refreshApps()
         await refreshDoctor()
+
+        let defaults = UserDefaults.standard
+        let pendingAfterRestart = defaults.bool(forKey: pendingTourAfterRestartKey)
+        let hasCompletedOnboarding = defaults.bool(forKey: onboardingCompleteKey)
+        if pendingAfterRestart && doctorReport?.hasFullDiskAccess == true {
+            defaults.set(false, forKey: pendingTourAfterRestartKey)
+            defaults.set(true, forKey: onboardingCompleteKey)
+            startGuidedTour()
+        } else if !hasCompletedOnboarding {
+            showOnboardingWizard = true
+        }
+    }
+
+    func openFullDiskAccessSettings() {
+        if let url = URL(string: "x-apple.systempreferences:com.apple.preference.security?Privacy_AllFiles") {
+            NSWorkspace.shared.open(url)
+        }
+    }
+
+    func openOnboardingWizard() {
+        activeTourStep = nil
+        showOnboardingWizard = true
+    }
+
+    func markExpectingRestartForPermissions() {
+        UserDefaults.standard.set(true, forKey: pendingTourAfterRestartKey)
+    }
+
+    func completeOnboarding(startTour: Bool) {
+        let defaults = UserDefaults.standard
+        defaults.set(true, forKey: onboardingCompleteKey)
+        defaults.set(false, forKey: pendingTourAfterRestartKey)
+        showOnboardingWizard = false
+        if startTour {
+            startGuidedTour()
+        }
+    }
+
+    func startGuidedTour() {
+        showOnboardingWizard = false
+        activeTourStep = .welcome
+        selectedSection = GuidedTourStep.welcome.targetSection
+    }
+
+    func advanceGuidedTour() {
+        guard let current = activeTourStep else { return }
+        if let next = GuidedTourStep(rawValue: current.rawValue + 1) {
+            activeTourStep = next
+            selectedSection = next.targetSection
+        } else {
+            finishGuidedTour()
+        }
+    }
+
+    func previousGuidedTourStep() {
+        guard let current = activeTourStep,
+              let previous = GuidedTourStep(rawValue: current.rawValue - 1)
+        else { return }
+        activeTourStep = previous
+        selectedSection = previous.targetSection
+    }
+
+    func finishGuidedTour() {
+        UserDefaults.standard.set(true, forKey: guidedTourCompleteKey)
+        activeTourStep = nil
     }
 
     func setStatus(_ message: String, isError: Bool = false, section: SidebarSection? = nil) {
