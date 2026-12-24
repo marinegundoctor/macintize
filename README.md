@@ -10,6 +10,10 @@ A fast, open-source macOS app cleaner, uninstaller, and system maintenance utili
 
 Created as a modern, actively maintained alternative to older cleaners (like Pearcleaner and AppCleaner), **macintize** focuses on speed, safety, and auditability: **100% original code, zero third-party dependencies, zero Apple private frameworks**, and an MIT license.
 
+<p align="center">
+  <img src="docs/images/universal-thinner.png" alt="macintize Universal Binary Thinner showing dry-run multi-select batch savings" width="880">
+</p>
+
 ## Install
 
 ### Homebrew (Recommended)
@@ -51,6 +55,14 @@ Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will 
 - **Homebrew Manager:** Lists formulae/casks and outdated versions, runs upgrade/uninstall/cleanup, and manages an optional daily auto-update LaunchAgent (`com.margun.macintize.brew-autoupdate`) logging to `~/Library/Logs/macintize/brew-autoupdate.log`.
 - **Trash Watcher (Sentinel) & Finder Extension:** Optional `FSEvents` agent watching `~/.Trash` for removed `.app` bundles and a sandboxed Finder Sync context menu extension (`Uninstall with macintize`) using percent-encoded `macintize://inspect?path=...` deep links.
 - **Full CLI (`macintize`):** Scriptable command-line interface with `--dry-run`, `--yes`, and `--json` support.
+
+## Screenshots
+
+| Developer & Build Caches | Homebrew Packages & Casks |
+| :---: | :---: |
+| ![Developer Caches](docs/images/developer-caches.png) | ![Homebrew Manager](docs/images/homebrew-manager.png) |
+| **Safe Trash & Undo History** | **Interactive Guided Tour** |
+| ![Undo History](docs/images/undo-history.png) | ![Guided Tour](docs/images/guided-tour.png) |
 
 ## Security Architecture
 
