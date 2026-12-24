@@ -22,5 +22,5 @@ This roadmap tracks planned features and polish for **macintize**. Priorities ma
 - [x] Automatic Team ID derivation from Apple-anchored code signature (`SecCodeCopySelf`)
 - [x] Universal Binary Thinner dry-run multi-select batch workflow with confirmation summary
 - [x] Orphaned Files **Select All** / **Select None** controls
-- [x] Local Savings Statistics tab and sidebar daily-savings readout
+- [x] **Summary** Home/Landing dashboard (`⌘1`) with local savings history and sidebar daily-savings readout
 - [x] Public Homebrew tap (`marinegundoctor/homebrew-tap`) and downloadable GitHub releases

@@ -607,7 +607,7 @@ struct StatisticsView: View {
     var body: some View {
         VStack(spacing: 0) {
             SectionHeaderView(
-                title: "Cleaning & Space Savings History",
+                title: "Summary & Space Savings",
                 subtitle: "Tracks disk space freed across app uninstalls, orphan sweeps, developer caches, and Universal binary thinning.",
                 helpText: "Stored locally in ~/Library/Application Support/com.margun.macintize/savings-history.json."
             ) {

@@ -32,24 +32,24 @@ struct MacintizeApp: App {
             }
             CommandGroup(after: .sidebar) {
                 Divider()
-                Button("Applications") { model.selectedSection = .applications }
+                Button("Summary") { model.selectedSection = .statistics }
                     .keyboardShortcut("1", modifiers: .command)
-                Button("Orphaned Files") { model.selectedSection = .orphans }
-                    .keyboardShortcut("2", modifiers: .command)
-                Button("Universal Thinner") { model.selectedSection = .thinner }
-                    .keyboardShortcut("3", modifiers: .command)
-                Button("Developer Caches") { model.selectedSection = .devCaches }
-                    .keyboardShortcut("4", modifiers: .command)
-                Button("Launch Services") { model.selectedSection = .launchServices }
-                    .keyboardShortcut("5", modifiers: .command)
-                Button("Installer Receipts") { model.selectedSection = .receipts }
-                    .keyboardShortcut("6", modifiers: .command)
-                Button("Homebrew") { model.selectedSection = .homebrew }
-                    .keyboardShortcut("7", modifiers: .command)
-                Button("Undo History") { model.selectedSection = .undoHistory }
-                    .keyboardShortcut("8", modifiers: .command)
                 Divider()
-                Button("Statistics") { model.selectedSection = .statistics }
+                Button("Applications") { model.selectedSection = .applications }
+                    .keyboardShortcut("2", modifiers: .command)
+                Button("Orphaned Files") { model.selectedSection = .orphans }
+                    .keyboardShortcut("3", modifiers: .command)
+                Button("Universal Thinner") { model.selectedSection = .thinner }
+                    .keyboardShortcut("4", modifiers: .command)
+                Button("Developer Caches") { model.selectedSection = .devCaches }
+                    .keyboardShortcut("5", modifiers: .command)
+                Button("Launch Services") { model.selectedSection = .launchServices }
+                    .keyboardShortcut("6", modifiers: .command)
+                Button("Installer Receipts") { model.selectedSection = .receipts }
+                    .keyboardShortcut("7", modifiers: .command)
+                Button("Homebrew") { model.selectedSection = .homebrew }
+                    .keyboardShortcut("8", modifiers: .command)
+                Button("Undo History") { model.selectedSection = .undoHistory }
                     .keyboardShortcut("9", modifiers: .command)
             }
             CommandGroup(after: .help) {

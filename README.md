@@ -36,8 +36,11 @@ xattr -cr /Applications/macintize.app
 
 Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will follow once Apple Developer verification completes.
 
+**Upgrading an ad-hoc build with Full Disk Access:** Because ad-hoc builds have no Developer ID Team certificate, macOS ties Full Disk Access to each build's individual code hash. After upgrading (e.g., via Homebrew), if macintize still shows **Limited Access** even though it is toggled ON in **System Settings → Privacy & Security → Full Disk Access**, select the existing `macintize` row, click **`−`** to remove it, click **`+`** to re-add `/Applications/macintize.app`, and accept **Quit & Reopen**. *(Developer ID builds will preserve permissions automatically across updates.)*
+
 ## Features
 
+- **Summary Dashboard (Home):** Landing page tracking disk space reclaimed across Today, 7 Days, 30 Days, and All Time, with category breakdowns and recent activity from local action logs (`⌘1`).
 - **Applications & Related-File Inspector:** Concurrent app inventory with filters (Direct, App Store, Homebrew, running state, architecture, allocated disk size), drag-and-drop `.app` inspection, and three matching modes (`Strict`, `Balanced`, `Deep`) using delimiter-aware bundle ID matching, `Security.framework` entitlement extraction, and O(1) sandbox container metadata indexing.
 - **Safe Trash & Undo History:** Moves user-writable items directly as the current user (never creating root-owned folders in `~/.Trash`), groups removals into `~/.Trash/macintize-<App>-<Timestamp>/`, and records every batch in `~/Library/Application Support/com.margun.macintize/undo-ledger.json` for one-click restoration.
 - **Orphaned Library Scanner:** Awaits the complete installed app inventory (including system apps and embedded helpers/login items) before evaluating reverse-DNS entries in user `Library` folders, with **Select All** / **Select None** controls and live selected-size totals.
@@ -46,7 +49,6 @@ Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will 
 - **Launch Services Manager:** Inspects User Agents, Global Agents, and Global Daemons, highlights entries whose target binary is missing, and unloads/trashes stale plists.
 - **Third-Party Installer Receipts:** Uses documented `/usr/sbin/pkgutil` to inspect installed file lists and forget receipts.
 - **Homebrew Manager:** Lists formulae/casks and outdated versions, runs upgrade/uninstall/cleanup, and manages an optional daily auto-update LaunchAgent (`com.margun.macintize.brew-autoupdate`) logging to `~/Library/Logs/macintize/brew-autoupdate.log`.
-- **Savings Statistics:** Tracks reclaimed space over today, week, month, and all-time from local action logs.
 - **Trash Watcher (Sentinel) & Finder Extension:** Optional `FSEvents` agent watching `~/.Trash` for removed `.app` bundles and a sandboxed Finder Sync context menu extension (`Uninstall with macintize`) using percent-encoded `macintize://inspect?path=...` deep links.
 - **Full CLI (`macintize`):** Scriptable command-line interface with `--dry-run`, `--yes`, and `--json` support.
 

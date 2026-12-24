@@ -6,6 +6,7 @@ import ServiceManagement
 import SwiftUI
 
 enum SidebarSection: String, CaseIterable, Identifiable {
+    case statistics = "Summary"
     case applications = "Applications"
     case orphans = "Orphaned Files"
     case thinner = "Universal Thinner"
@@ -14,12 +15,12 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case receipts = "Installer Receipts"
     case homebrew = "Homebrew"
     case undoHistory = "Undo History"
-    case statistics = "Statistics"
 
     var id: String { rawValue }
 
     var systemImage: String {
         switch self {
+        case .statistics: return "chart.bar.xaxis"
         case .applications: return "square.grid.2x2"
         case .orphans: return "sparkles"
         case .thinner: return "cpu"
@@ -28,7 +29,6 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .receipts: return "shippingbox"
         case .homebrew: return "mug"
         case .undoHistory: return "arrow.uturn.backward.circle"
-        case .statistics: return "chart.bar.xaxis"
         }
     }
 }
@@ -63,36 +63,36 @@ struct StatusBanner: Equatable {
 
 enum GuidedTourStep: Int, CaseIterable, Identifiable {
     case welcome = 0
+    case statistics
     case applications
     case orphans
     case thinner
     case systemTools
     case undoHistory
-    case statistics
     case permissionsFooter
 
     var id: Int { rawValue }
 
     var targetSection: SidebarSection {
         switch self {
-        case .welcome, .applications, .permissionsFooter: return .applications
+        case .welcome, .statistics, .permissionsFooter: return .statistics
+        case .applications: return .applications
         case .orphans: return .orphans
         case .thinner: return .thinner
         case .systemTools: return .devCaches
         case .undoHistory: return .undoHistory
-        case .statistics: return .statistics
         }
     }
 
     var title: String {
         switch self {
         case .welcome: return "Welcome to macintize"
+        case .statistics: return "Summary Dashboard"
         case .applications: return "Applications & Match Modes"
         case .orphans: return "Orphaned Library Files"
         case .thinner: return "Universal Binary Thinner"
         case .systemTools: return "Developer & System Maintenance"
         case .undoHistory: return "Safe Trash & Undo History"
-        case .statistics: return "Cleaning Statistics"
         case .permissionsFooter: return "Access Status & Settings"
         }
     }
@@ -100,12 +100,12 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
     var icon: String {
         switch self {
         case .welcome: return "sparkles.rectangle.stack"
+        case .statistics: return "chart.bar.xaxis"
         case .applications: return "square.grid.2x2"
         case .orphans: return "sparkles"
         case .thinner: return "cpu"
         case .systemTools: return "hammer"
         case .undoHistory: return "arrow.uturn.backward.circle"
-        case .statistics: return "chart.bar.xaxis"
         case .permissionsFooter: return "lock.shield"
         }
     }
@@ -114,6 +114,8 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         switch self {
         case .welcome:
             return "Everything you need lives in the sidebar and the View menu (⌘1–⌘9). By default, macintize moves files to Trash instead of deleting them permanently so you can always review or undo."
+        case .statistics:
+            return "Summary is your Home dashboard—tracking disk space reclaimed across Today, 7 Days, 30 Days, and All Time, broken down by category and recent activity. All logs stay strictly local on your Mac."
         case .applications:
             return "Filter by Universal, App Store, Homebrew, or running apps—or drag any .app onto the window. Pick Strict, Balanced, or Deep match mode to control how aggressively related files are discovered."
         case .orphans:
@@ -121,11 +123,9 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .thinner:
             return "Strip unused Intel architecture slices from Universal apps on Apple Silicon. Run Dry Run (or Dry Run All) first to unlock multi-select checkboxes and review projected savings before thinning."
         case .systemTools:
-            return "Clean build caches in Developer Caches (⌘4), remove broken Launch Services plists (⌘5), inspect or forget Installer Receipts (⌘6), and manage Homebrew packages and auto-updates (⌘7)."
+            return "Clean build caches in Developer Caches (⌘5), remove broken Launch Services plists (⌘6), inspect or forget Installer Receipts (⌘7), and manage Homebrew packages and auto-updates (⌘8)."
         case .undoHistory:
             return "Every removal batch is grouped inside ~/.Trash and logged locally for one-click restoration. For security, restoring into system autostart directories like /Library/LaunchDaemons stays manual."
-        case .statistics:
-            return "Track space reclaimed over Today, Week, Month, and All Time from local action logs. No telemetry or analytics ever leave your Mac."
         case .permissionsFooter:
             return "The bottom-left indicator shows Full Disk Access (green) or Limited Access (orange)—click it anytime to open System Settings or reopen the setup wizard. Use Settings (⌘,) for the Trash Watcher (Sentinel), CLI symlink, and Finder Extension."
         }
@@ -134,12 +134,12 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
     var shortcutHint: String? {
         switch self {
         case .welcome: return "View menu: ⌘1–⌘9"
-        case .applications: return "⌘1"
-        case .orphans: return "⌘2"
-        case .thinner: return "⌘3"
-        case .systemTools: return "⌘4 – ⌘7"
-        case .undoHistory: return "⌘8"
-        case .statistics: return "⌘9"
+        case .statistics: return "⌘1"
+        case .applications: return "⌘2"
+        case .orphans: return "⌘3"
+        case .thinner: return "⌘4"
+        case .systemTools: return "⌘5 – ⌘8"
+        case .undoHistory: return "⌘9"
         case .permissionsFooter: return "Settings: ⌘,"
         }
     }
@@ -154,7 +154,7 @@ final class AppViewModel {
     @ObservationIgnored private let pendingTourAfterRestartKey = "macintize.pendingGuidedTourAfterRestart"
     @ObservationIgnored private let guidedTourCompleteKey = "macintize.hasCompletedGuidedTour"
 
-    var selectedSection: SidebarSection = .applications
+    var selectedSection: SidebarSection = .statistics
     var statusBanner: StatusBanner?
     var showOnboardingWizard = false
     var activeTourStep: GuidedTourStep? = nil

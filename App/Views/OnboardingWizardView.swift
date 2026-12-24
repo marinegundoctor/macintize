@@ -12,7 +12,7 @@ struct OnboardingWizardView: View {
     }
 
     var body: some View {
-        VStack(alignment: .leading, spacing: 18) {
+        VStack(alignment: .leading, spacing: 16) {
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
@@ -65,24 +65,45 @@ struct OnboardingWizardView: View {
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
-                    Text("Why Full Disk Access is recommended")
+                    Text("How to grant Full Disk Access (recommended)")
                         .font(.headline)
-                    Text("Granting Full Disk Access is optional, but strongly recommended for the best accuracy and ease of use when finding related app files, orphaned Library items, and containers.")
+                    Text("Full Disk Access is optional, but strongly recommended for the best accuracy and ease of use when finding related app files, orphaned Library items, and containers.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
 
                     VStack(alignment: .leading, spacing: 8) {
-                        wizardStepRow(number: "1", text: "Click Open Full Disk Access Settings below (or click the orange Limited Access dot anytime).")
-                        wizardStepRow(number: "2", text: "Toggle macintize ON inside System Settings → Privacy & Security → Full Disk Access.")
-                        wizardStepRow(number: "3", text: "Accept macOS's Quit & Reopen prompt. When macintize reopens, the status dot turns green and the guided tour launches automatically.")
+                        wizardStepRow(
+                            number: "1",
+                            text: "Click Open System Settings below (or click the orange Limited Access dot in the bottom-left corner anytime)."
+                        )
+                        wizardStepRow(
+                            number: "2",
+                            text: "In System Settings → Privacy & Security → Full Disk Access, toggle macintize ON."
+                        )
+                        wizardStepRow(
+                            number: "3",
+                            text: "Accept macOS's Quit & Reopen prompt. When macintize reopens, the bottom-left dot should turn green and the guided tour should launch automatically."
+                        )
                     }
                     .padding(.top, 2)
+
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: "arrow.triangle.2.circlepath.circle")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .padding(.top, 1)
+                        Text("Upgrading an ad-hoc build? macOS ties permissions to each ad-hoc build signature. If macintize is already listed and ON, select it, click − to remove the old entry, click + to add /Applications/macintize.app, then accept Quit & Reopen.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
                 }
 
                 Toggle("Start Guided Tour after closing", isOn: $startTourAfterClose)
                     .font(.callout)
-                    .padding(.top, 2)
             }
 
             Spacer(minLength: 0)
@@ -95,16 +116,19 @@ struct OnboardingWizardView: View {
                         model.completeOnboarding(startTour: false)
                     }
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     Spacer()
                     Button("Start Guided Tour") {
                         model.completeOnboarding(startTour: true)
                     }
                     .buttonStyle(.borderedProminent)
+                    .fixedSize()
                 } else {
                     Button("Continue in Limited Mode") {
                         model.completeOnboarding(startTour: startTourAfterClose)
                     }
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     Spacer()
                     Button {
                         isChecking = true
@@ -121,18 +145,20 @@ struct OnboardingWizardView: View {
                         }
                     }
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     .disabled(isChecking)
 
-                    Button("Open Full Disk Access Settings") {
+                    Button("Open System Settings") {
                         model.markExpectingRestartForPermissions()
                         model.openFullDiskAccessSettings()
                     }
                     .buttonStyle(.borderedProminent)
+                    .fixedSize()
                 }
             }
         }
         .padding(24)
-        .frame(width: 540, height: 470)
+        .frame(width: 560, height: 525)
         .task {
             await model.refreshDoctor()
         }
