@@ -4,11 +4,7 @@ This roadmap tracks planned features and polish for **macintize**. Priorities ma
 
 ## Planned Features
 
-- [ ] **Graphical Disk Space Visualizer**  
-  A fully featured, native disk-space visualization tool integrated directly into `macintize`:
-  - Fast, concurrent folder/volume scanner with interactive visual breakdown (sunburst and/or treemap view) and breadcrumb drill-down navigation.
-  - Instant hover inspection, file-type/category color coding, largest-file/folder ranking, Reveal in Finder, and Quick Look preview.
-  - Full integration with `macintize`'s safety stack: `PathSafetyPolicy` protection (blocking system/SIP/personal traps), safe **Move to Trash**, **Undo History** restoration, and **Summary** space-savings tracking.
+Have an idea for what should come next? Open a [GitHub Issue](https://github.com/marinegundoctor/macintize/issues) or start a PR!
 
 ## Distribution & Signing (Pending Apple Developer Program)
 
@@ -31,4 +27,5 @@ This roadmap tracks planned features and polish for **macintize**. Priorities ma
 - [x] Universal Binary Thinner dry-run multi-select batch workflow with confirmation summary
 - [x] Orphaned Files **Select All** / **Select None** controls
 - [x] **Summary** Home/Landing dashboard (`⌘1`) with local savings history and sidebar daily-savings readout
+- [x] **Graphical Disk Space Visualizer (`⌘3`)** with concurrent POSIX scanning, hardlink deduplication, interactive **Sunburst** & **Squarified Treemap** charts, **Top 50 Files**, breadcrumb drill-down, Quick Look, Reveal in Finder, CLI (`macintize space`), and full `PathSafetyPolicy` / Undo History / Summary integration
 - [x] Public Homebrew tap (`marinegundoctor/homebrew-tap`) and downloadable GitHub releases

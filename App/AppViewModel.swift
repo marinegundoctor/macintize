@@ -8,6 +8,7 @@ import SwiftUI
 enum SidebarSection: String, CaseIterable, Identifiable {
     case statistics = "Summary"
     case applications = "Applications"
+    case diskSpace = "Disk Space"
     case orphans = "Orphaned Files"
     case thinner = "Universal Thinner"
     case devCaches = "Developer Caches"
@@ -22,6 +23,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         switch self {
         case .statistics: return "chart.bar.xaxis"
         case .applications: return "square.grid.2x2"
+        case .diskSpace: return "chart.pie.fill"
         case .orphans: return "sparkles"
         case .thinner: return "cpu"
         case .devCaches: return "hammer"
@@ -31,6 +33,14 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .undoHistory: return "arrow.uturn.backward.circle"
         }
     }
+}
+
+enum DiskVisualizerMode: String, CaseIterable, Identifiable {
+    case sunburst = "Sunburst"
+    case treemap = "Treemap"
+    case largestFiles = "Top 50 Files"
+
+    var id: String { rawValue }
 }
 
 enum AppFilter: String, CaseIterable, Identifiable {
@@ -65,6 +75,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
     case welcome = 0
     case statistics
     case applications
+    case diskSpace
     case orphans
     case thinner
     case systemTools
@@ -77,6 +88,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         switch self {
         case .welcome, .statistics, .permissionsFooter: return .statistics
         case .applications: return .applications
+        case .diskSpace: return .diskSpace
         case .orphans: return .orphans
         case .thinner: return .thinner
         case .systemTools: return .devCaches
@@ -89,6 +101,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .welcome: return "Welcome to macintize"
         case .statistics: return "Summary Dashboard"
         case .applications: return "Applications & Match Modes"
+        case .diskSpace: return "Disk Space Visualizer"
         case .orphans: return "Orphaned Library Files"
         case .thinner: return "Universal Binary Thinner"
         case .systemTools: return "Developer & System Maintenance"
@@ -102,6 +115,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .welcome: return "sparkles.rectangle.stack"
         case .statistics: return "chart.bar.xaxis"
         case .applications: return "square.grid.2x2"
+        case .diskSpace: return "chart.pie.fill"
         case .orphans: return "sparkles"
         case .thinner: return "cpu"
         case .systemTools: return "hammer"
@@ -113,17 +127,19 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
     var message: String {
         switch self {
         case .welcome:
-            return "Everything you need lives in the sidebar and the View menu (⌘1–⌘9). By default, macintize moves files to Trash instead of deleting them permanently so you can always review or undo."
+            return "Everything you need lives in the sidebar and the View menu (⌘1–⌘0). By default, macintize moves files to Trash instead of deleting them permanently so you can always review or undo."
         case .statistics:
             return "Summary is your Home dashboard—tracking disk space reclaimed across Today, 7 Days, 30 Days, and All Time, broken down by category and recent activity. All logs stay strictly local on your Mac."
         case .applications:
             return "Filter by Universal, App Store, Homebrew, or running apps—or drag any .app onto the window. Pick Strict, Balanced, or Deep match mode to control how aggressively related files are discovered."
+        case .diskSpace:
+            return "Explore storage visually with interactive Sunburst rings, a Squarified Treemap, and a Top 50 Largest Files view. Click folders to drill down, preview with Quick Look, and stage space hogs safely for Trash."
         case .orphans:
             return "Scan user Library folders against your full installed app inventory to find leftovers from uninstalled apps. Use Select All / Select None and the live size readout before moving items to Trash."
         case .thinner:
             return "Strip unused Intel architecture slices from Universal apps on Apple Silicon. Run Dry Run (or Dry Run All) first to unlock multi-select checkboxes and review projected savings before thinning."
         case .systemTools:
-            return "Clean build caches in Developer Caches (⌘5), remove broken Launch Services plists (⌘6), inspect or forget Installer Receipts (⌘7), and manage Homebrew packages and auto-updates (⌘8)."
+            return "Clean build caches in Developer Caches (⌘6), remove broken Launch Services plists (⌘7), inspect or forget Installer Receipts (⌘8), and manage Homebrew packages and auto-updates (⌘9)."
         case .undoHistory:
             return "Every removal batch is grouped inside ~/.Trash and logged locally for one-click restoration. For security, restoring into system autostart directories like /Library/LaunchDaemons stays manual."
         case .permissionsFooter:
@@ -133,13 +149,14 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
 
     var shortcutHint: String? {
         switch self {
-        case .welcome: return "View menu: ⌘1–⌘9"
+        case .welcome: return "View menu: ⌘1–⌘0"
         case .statistics: return "⌘1"
         case .applications: return "⌘2"
-        case .orphans: return "⌘3"
-        case .thinner: return "⌘4"
-        case .systemTools: return "⌘5 – ⌘8"
-        case .undoHistory: return "⌘9"
+        case .diskSpace: return "⌘3"
+        case .orphans: return "⌘4"
+        case .thinner: return "⌘5"
+        case .systemTools: return "⌘6 – ⌘9"
+        case .undoHistory: return "⌘0"
         case .permissionsFooter: return "Settings: ⌘,"
         }
     }
@@ -207,6 +224,17 @@ final class AppViewModel {
     var isLoadingBrew = false
     var brewAutoUpdateEnabled = false
 
+    // Disk Space Visualizer
+    var diskScanTargetURL: URL = SystemPaths.homeDirectory
+    var diskScanResult: DiskScanResult?
+    var diskFocusPath: String?
+    var diskVisualizerMode: DiskVisualizerMode = .sunburst
+    var diskHoveredNodeID: String?
+    var selectedDiskItems: [String: Int64] = [:]
+    var isScanningDiskSpace = false
+    var diskScanProgress: DiskScanProgress?
+    @ObservationIgnored private var diskScanTask: Task<Void, Never>?
+
     // Undo history
     var undoLedger: [TrashBatchRecord] = []
 
@@ -217,6 +245,201 @@ final class AppViewModel {
     // Diagnostics & Settings
     var doctorReport: DoctorReport?
     var sentinelEnabled = false
+
+    var diskFocusNode: DiskNode? {
+        guard let root = diskScanResult?.root else { return nil }
+        guard let focusPath = diskFocusPath else { return root }
+        return root.node(atPath: focusPath) ?? root
+    }
+
+    var diskBreadcrumbs: [DiskNode] {
+        guard let root = diskScanResult?.root, let focus = diskFocusNode else { return [] }
+        return root.ancestryChain(to: focus.path)
+    }
+
+    var selectedDiskTotalBytes: Int64 {
+        selectedDiskItems.values.reduce(0, +)
+    }
+
+    func startDiskScan(at url: URL? = nil) {
+        diskScanTask?.cancel()
+        if let url {
+            diskScanTargetURL = URL(fileURLWithPath: PathSafetyPolicy.normalizePath(url.path), isDirectory: true)
+        }
+        let target = diskScanTargetURL
+        isScanningDiskSpace = true
+        diskScanProgress = DiskScanProgress(scannedFiles: 0, scannedDirectories: 0, scannedBytes: 0, currentPath: target.path)
+        diskHoveredNodeID = nil
+        selectedDiskItems.removeAll()
+        diskFocusPath = nil
+
+        diskScanTask = Task { [weak self] in
+            do {
+                let result = try await Task.detached(priority: .userInitiated) {
+                    try await DiskSpaceScanner.scan(rootURL: target) { progress in
+                        Task { @MainActor in
+                            guard let self, self.isScanningDiskSpace else { return }
+                            self.diskScanProgress = progress
+                        }
+                    }
+                }.value
+                guard !Task.isCancelled, let self else { return }
+                self.diskScanResult = result
+                self.diskFocusPath = result.root.path
+                self.isScanningDiskSpace = false
+                self.diskScanProgress = nil
+                self.setStatus(
+                    String(
+                        format: "Scanned %d file(s) (%@) in %.1fs.",
+                        result.totalFiles,
+                        Formatting.byteString(result.root.sizeBytes),
+                        result.elapsedSeconds
+                    ),
+                    section: .diskSpace
+                )
+            } catch is CancellationError {
+                guard let self else { return }
+                self.isScanningDiskSpace = false
+                self.diskScanProgress = nil
+                self.setStatus("Disk space scan cancelled.", section: .diskSpace)
+            } catch {
+                guard let self else { return }
+                self.isScanningDiskSpace = false
+                self.diskScanProgress = nil
+                self.setStatus("Scan failed: \(error.localizedDescription)", isError: true, section: .diskSpace)
+            }
+        }
+    }
+
+    func cancelDiskScan() {
+        diskScanTask?.cancel()
+        diskScanTask = nil
+        isScanningDiskSpace = false
+        diskScanProgress = nil
+    }
+
+    func drillIntoDiskNode(_ node: DiskNode) {
+        guard node.isDirectory, !node.isAggregatedGroup else { return }
+        diskFocusPath = node.path
+        diskHoveredNodeID = nil
+    }
+
+    func navigateDiskUp() {
+        let chain = diskBreadcrumbs
+        guard chain.count > 1 else { return }
+        diskFocusPath = chain[chain.count - 2].path
+        diskHoveredNodeID = nil
+    }
+
+    func isDiskPathSelectable(_ path: String, isAggregated: Bool = false) -> Bool {
+        !isAggregated && PathSafetyPolicy.isValidForRemoval(path: path)
+    }
+
+    func isDiskPathSelectedOrCovered(_ path: String) -> Bool {
+        if selectedDiskItems[path] != nil { return true }
+        for selected in selectedDiskItems.keys {
+            let prefix = (selected == "/") ? "/" : (selected + "/")
+            if path.hasPrefix(prefix) { return true }
+        }
+        return false
+    }
+
+    func toggleDiskSelection(path: String, sizeBytes: Int64, isAggregated: Bool = false) {
+        guard isDiskPathSelectable(path, isAggregated: isAggregated) else { return }
+        if selectedDiskItems.removeValue(forKey: path) != nil {
+            return
+        }
+        // Prevent double-staging ancestor and descendant paths together.
+        let pathPrefix = (path == "/") ? "/" : (path + "/")
+        for existing in Array(selectedDiskItems.keys) {
+            let existingPrefix = (existing == "/") ? "/" : (existing + "/")
+            if existing.hasPrefix(pathPrefix) {
+                selectedDiskItems.removeValue(forKey: existing)
+            } else if path.hasPrefix(existingPrefix) {
+                // An ancestor folder is already staged; ignore nested toggle.
+                return
+            }
+        }
+        selectedDiskItems[path] = max(0, sizeBytes)
+    }
+
+    func clearDiskSelection() {
+        selectedDiskItems.removeAll()
+    }
+
+    func trashSelectedDiskItems() async {
+        let sortedPaths = selectedDiskItems.keys.sorted()
+        guard !sortedPaths.isEmpty else { return }
+        let urls = sortedPaths.map { URL(fileURLWithPath: $0) }
+        let result = await TrashAndUndoEngine.trash(urls: urls, label: "disk-space")
+        reloadUndoLedger()
+
+        if let batch = result.batch {
+            recordSavings(
+                kind: .diskVisualizer,
+                label: "Disk Space Visualizer",
+                itemCount: batch.items.count,
+                bytesSaved: batch.totalBytes
+            )
+            let movedPaths = Set(batch.items.map(\.originalPath))
+            for path in movedPaths {
+                selectedDiskItems.removeValue(forKey: path)
+            }
+            if let existing = diskScanResult {
+                let updatedRoot = existing.root.removing(paths: movedPaths) ?? DiskNode(
+                    name: existing.root.name,
+                    path: existing.root.path,
+                    sizeBytes: 0,
+                    fileCount: 0,
+                    isDirectory: true,
+                    isPackage: existing.root.isPackage,
+                    category: existing.root.category,
+                    children: []
+                )
+                let updatedLargest = existing.largestFiles.filter { file in
+                    !movedPaths.contains(file.path) && !movedPaths.contains(where: { file.path.hasPrefix($0 == "/" ? "/" : $0 + "/") })
+                }
+                let updatedVolume = DiskSpaceScanner.volumeCapacity(for: diskScanTargetURL)
+                diskScanResult = DiskScanResult(
+                    root: updatedRoot,
+                    largestFiles: updatedLargest,
+                    volume: updatedVolume,
+                    elapsedSeconds: existing.elapsedSeconds,
+                    totalFiles: updatedRoot.fileCount,
+                    totalDirectories: existing.totalDirectories
+                )
+                if let focus = diskFocusPath, updatedRoot.node(atPath: focus) == nil {
+                    var candidate = URL(fileURLWithPath: focus).deletingLastPathComponent().path
+                    while candidate.count >= updatedRoot.path.count {
+                        if updatedRoot.node(atPath: candidate) != nil {
+                            diskFocusPath = candidate
+                            break
+                        }
+                        let parent = URL(fileURLWithPath: candidate).deletingLastPathComponent().path
+                        if parent == candidate {
+                            diskFocusPath = updatedRoot.path
+                            break
+                        }
+                        candidate = parent
+                    }
+                    if updatedRoot.node(atPath: diskFocusPath ?? "") == nil {
+                        diskFocusPath = updatedRoot.path
+                    }
+                }
+            }
+            diskHoveredNodeID = nil
+        }
+
+        if result.failedMessages.isEmpty {
+            setStatus("Moved \(result.movedCount) item(s) to Trash.", section: .diskSpace)
+        } else {
+            setStatus(
+                "Moved \(result.movedCount) item(s); \(result.failedMessages.count) failed: \(result.failedMessages.first ?? "")",
+                isError: true,
+                section: .diskSpace
+            )
+        }
+    }
 
     var savingsSummary: SavingsSummary {
         SavingsHistoryEngine.summarize(savingsEvents)

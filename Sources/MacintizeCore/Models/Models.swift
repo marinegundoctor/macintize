@@ -385,6 +385,7 @@ public enum SavingsEventKind: String, Codable, Sendable, CaseIterable {
     case binaryThinning = "Universal Thinning"
     case launchService = "Launch Services"
     case homebrewCleanup = "Homebrew Cleanup"
+    case diskVisualizer = "Disk Visualizer"
 }
 
 public struct SavingsEvent: Identifiable, Codable, Hashable, Sendable {

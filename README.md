@@ -45,7 +45,8 @@ Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will 
 ## Features
 
 - **Summary Dashboard (Home):** Landing page tracking disk space reclaimed across Today, 7 Days, 30 Days, and All Time, with category breakdowns and recent activity from local action logs (`⌘1`).
-- **Applications & Related-File Inspector:** Concurrent app inventory with filters (Direct, App Store, Homebrew, running state, architecture, allocated disk size), drag-and-drop `.app` inspection, and three matching modes (`Strict`, `Balanced`, `Deep`) using delimiter-aware bundle ID matching, `Security.framework` entitlement extraction, and O(1) sandbox container metadata indexing.
+- **Applications & Related-File Inspector:** Concurrent app inventory with filters (Direct, App Store, Homebrew, running state, architecture, allocated disk size), drag-and-drop `.app` inspection, and three matching modes (`Strict`, `Balanced`, `Deep`) using delimiter-aware bundle ID matching, `Security.framework` entitlement extraction, and O(1) sandbox container metadata indexing (`⌘2`).
+- **Graphical Disk Space Visualizer:** Fast concurrent POSIX scanner (hardlink-deduplicated, symlink/mount safe) with interactive **Sunburst** rings, **Squarified Treemap**, **Top 50 Largest Files**, breadcrumb drill-down, Quick Look preview, Reveal in Finder, drag-and-drop folder scanning, and full `PathSafetyPolicy` / Trash / Undo History / Summary integration (`⌘3`).
 - **Safe Trash & Undo History:** Moves user-writable items directly as the current user (never creating root-owned folders in `~/.Trash`), groups removals into `~/.Trash/macintize-<App>-<Timestamp>/`, and records every batch in `~/Library/Application Support/com.margun.macintize/undo-ledger.json` for one-click restoration.
 - **Orphaned Library Scanner:** Awaits the complete installed app inventory (including system apps and embedded helpers/login items) before evaluating reverse-DNS entries in user `Library` folders, with **Select All** / **Select None** controls and live selected-size totals.
 - **Universal Binary Thinner:** Pure-Swift `FAT_MAGIC` / `FAT_MAGIC_64` parser with overflow-safe bounds checks, **dry-run multi-select batch thinning** with confirmation summary, 1 MB streamed slice extraction, atomic replacement preserving POSIX permissions, and optional ad-hoc re-signing.
@@ -114,6 +115,7 @@ macintize caches [--clean <tool|all>] [--dry-run] [--yes] [--json]
 macintize services [--broken-only] [--json]
 macintize receipts [--inspect <package-id>] [--json]
 macintize undo [--list | --restore <batch-id>] [--json]
+macintize space [path] [--top <n>] [--json]
 macintize doctor [--json]
 ```
 

@@ -315,6 +315,33 @@ enum MacintizeCLI {
                     print("Logs:              \(report.logsDirectory)")
                 }
 
+            case "space":
+                let rawPath = firstPositional(in: rest) ?? SystemPaths.homeDirectory.path
+                let expandedPath = (rawPath as NSString).expandingTildeInPath
+                let targetURL = URL(fileURLWithPath: PathSafetyPolicy.normalizePath(expandedPath), isDirectory: true)
+                let topCount = max(1, Int(optionValue(named: "--top", in: rest) ?? "15") ?? 15)
+                let result = try await DiskSpaceScanner.scan(rootURL: targetURL, topLargestCount: topCount)
+                if jsonOutput {
+                    printJSON(result)
+                } else {
+                    print("\(result.volume.volumeName): \(Formatting.byteString(result.volume.usedBytes)) used · \(Formatting.byteString(result.volume.availableBytes)) available of \(Formatting.byteString(result.volume.totalBytes))")
+                    print(String(format: "Scanned %@ (%d files, %d folders) in %.2fs\n", result.root.path, result.totalFiles, result.totalDirectories, result.elapsedSeconds))
+                    print("Top items in \(result.root.name):")
+                    let rootTotal = max(Int64(1), result.root.sizeBytes)
+                    for child in result.root.children.prefix(topCount) {
+                        let pct = (Double(child.sizeBytes) / Double(rootTotal)) * 100.0
+                        let sizeCol = Formatting.byteString(child.sizeBytes).padding(toLength: 10, withPad: " ", startingAt: 0)
+                        print(String(format: "  %6.1f%%  %@  [%@] %@", pct, sizeCol, child.category.rawValue, child.name))
+                    }
+                    if !result.largestFiles.isEmpty {
+                        print("\nLargest files:")
+                        for file in result.largestFiles.prefix(topCount) {
+                            let sizeCol = Formatting.byteString(file.sizeBytes).padding(toLength: 10, withPad: " ", startingAt: 0)
+                            print(String(format: "  %@  [%@] %@", sizeCol, file.category.rawValue, file.path))
+                        }
+                    }
+                }
+
             default:
                 fail("Unknown command '\(command)'. Run 'macintize --help' for usage.")
             }
@@ -337,6 +364,7 @@ enum MacintizeCLI {
           macintize services [--broken-only] [--json]
           macintize receipts [--inspect <package-id>] [--json]
           macintize undo [--list | --restore <batch-id>] [--json]
+          macintize space [path] [--top <n>] [--json]
           macintize doctor [--json]
           macintize --version
         """)
@@ -349,7 +377,7 @@ enum MacintizeCLI {
                 skipNext = false
                 continue
             }
-            if arg == "--sensitivity" || arg == "--clean" || arg == "--inspect" || arg == "--restore" {
+            if arg == "--sensitivity" || arg == "--clean" || arg == "--inspect" || arg == "--restore" || arg == "--top" {
                 skipNext = true
                 continue
             }

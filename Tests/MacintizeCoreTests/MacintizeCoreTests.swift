@@ -437,6 +437,113 @@ struct PrivilegeSecurityTests {
     }
 }
 
+@Suite("DiskSpaceScanner")
+struct DiskSpaceScannerTests {
+    @Test("Scans tree, classifies categories, aggregates tail items, and ranks largest files")
+    func scansAndAggregates() async throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("macintize-disk-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let movieURL = dir.appendingPathComponent("clip.mp4")
+        let archiveURL = dir.appendingPathComponent("backup.zip")
+        let swiftURL = dir.appendingPathComponent("main.swift")
+        try Data(repeating: 0xAA, count: 64 * 1024).write(to: movieURL)
+        try Data(repeating: 0xBB, count: 32 * 1024).write(to: archiveURL)
+        try Data(repeating: 0xCC, count: 16 * 1024).write(to: swiftURL)
+
+        for i in 0..<8 {
+            let tiny = dir.appendingPathComponent("note-\(i).txt")
+            try Data("hello \(i)".utf8).write(to: tiny)
+        }
+
+        let result = try await DiskSpaceScanner.scan(
+            rootURL: dir,
+            maxChildrenPerNode: 5,
+            topLargestCount: 10
+        )
+
+        #expect(result.root.sizeBytes > 0)
+        #expect(result.totalFiles == 11)
+        #expect(result.largestFiles.first?.name == "clip.mp4")
+        #expect(result.root.children.contains { $0.isAggregatedGroup && $0.name.hasPrefix("Smaller items") })
+        #expect(result.root.children.first { $0.name == "clip.mp4" }?.category == .videoAudio)
+        #expect(result.root.children.first { $0.name == "backup.zip" }?.category == .archives)
+        #expect(result.root.children.first { $0.name == "main.swift" }?.category == .developer)
+    }
+
+    @Test("Deduplicates hardlinks and skips external symlinks")
+    func deduplicatesHardlinksAndSkipsSymlinks() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-links-\(UUID().uuidString)")
+        let outside = fm.temporaryDirectory.appendingPathComponent("macintize-outside-\(UUID().uuidString)")
+        try fm.createDirectory(at: root, withIntermediateDirectories: true)
+        try fm.createDirectory(at: outside, withIntermediateDirectories: true)
+        defer {
+            try? fm.removeItem(at: root)
+            try? fm.removeItem(at: outside)
+        }
+
+        let original = root.appendingPathComponent("original.bin")
+        let hardlink = root.appendingPathComponent("hardlink.bin")
+        try Data(repeating: 0x01, count: 128 * 1024).write(to: original)
+        #expect(Darwin.link(original.path, hardlink.path) == 0)
+
+        let outsideFile = outside.appendingPathComponent("huge.bin")
+        try Data(repeating: 0x02, count: 256 * 1024).write(to: outsideFile)
+        try fm.createSymbolicLink(at: root.appendingPathComponent("escape"), withDestinationURL: outside)
+
+        let result = try await DiskSpaceScanner.scan(rootURL: root)
+        #expect(result.totalFiles == 1)
+        #expect(result.largestFiles.count == 1)
+        #expect(result.root.sizeBytes >= 128 * 1024)
+        #expect(result.root.sizeBytes < 256 * 1024)
+    }
+
+    @Test("Pruning removed paths updates parent totals accurately")
+    func removesPathsInMemory() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-prune-\(UUID().uuidString)")
+        let subDir = root.appendingPathComponent("sub")
+        try fm.createDirectory(at: subDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try Data(repeating: 0x11, count: 40 * 1024).write(to: root.appendingPathComponent("keep.bin"))
+        try Data(repeating: 0x22, count: 60 * 1024).write(to: subDir.appendingPathComponent("drop.bin"))
+
+        let result = try await DiskSpaceScanner.scan(rootURL: root)
+        guard let subNode = result.root.node(atPath: subDir.path) else {
+            Issue.record("Expected subdirectory node")
+            return
+        }
+        let pruned = result.root.removing(paths: [subDir.path])
+        #expect(pruned != nil)
+        #expect(pruned?.sizeBytes == result.root.sizeBytes - subNode.sizeBytes)
+        #expect(pruned?.fileCount == result.root.fileCount - subNode.fileCount)
+        #expect(pruned?.node(atPath: subDir.path) == nil)
+    }
+
+    @Test("SquarifiedTreemap produces finite bounded tiles")
+    func squarifiedTreemapLayout() {
+        let nodes = [
+            DiskNode(name: "A", path: "/a", sizeBytes: 500, fileCount: 5, isDirectory: true, isPackage: false, category: .videoAudio),
+            DiskNode(name: "B", path: "/b", sizeBytes: 300, fileCount: 3, isDirectory: true, isPackage: false, category: .developer),
+            DiskNode(name: "C", path: "/c", sizeBytes: 150, fileCount: 2, isDirectory: false, isPackage: false, category: .archives),
+            DiskNode(name: "D", path: "/d", sizeBytes: 50, fileCount: 1, isDirectory: false, isPackage: false, category: .documents)
+        ]
+        let bounds = CGRect(x: 0, y: 0, width: 600, height: 400)
+        let tiles = SquarifiedTreemap.layout(nodes: nodes, in: bounds)
+        #expect(tiles.count == 4)
+        for tile in tiles {
+            #expect(tile.rect.minX.isFinite && tile.rect.minY.isFinite)
+            #expect(tile.rect.width > 0 && tile.rect.height > 0)
+            #expect(tile.rect.minX >= -0.01 && tile.rect.minY >= -0.01)
+            #expect(tile.rect.maxX <= bounds.maxX + 0.01 && tile.rect.maxY <= bounds.maxY + 0.01)
+        }
+    }
+}
+
 private extension Data {
     mutating func appendBE(_ value: UInt32) {
         var be = value.bigEndian

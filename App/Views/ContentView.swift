@@ -136,6 +136,8 @@ struct ContentView: View {
                     switch model.selectedSection {
                     case .applications:
                         ApplicationsView(model: model)
+                    case .diskSpace:
+                        DiskSpaceView(model: model)
                     case .orphans:
                         OrphansView(model: model)
                     case .thinner:
