@@ -2,9 +2,11 @@ import Darwin
 import Foundation
 
 /// High-speed concurrent POSIX disk space scanner.
-/// - Uses `open` / `fdopendir` / `readdir` / `fstatat(..., AT_SYMLINK_NOFOLLOW)` for low overhead.
+/// - Uses `open` / `fdopendir` / `readdir` / `fstatat(..., AT_SYMLINK_NOFOLLOW)` with zero ObjC path bridging in the hot loop.
+/// - Fans out BOTH depth-0 and depth-1 subdirectories across Apple Silicon cores so huge trees like `~/Library` scan in parallel.
 /// - Deduplicates hardlinked regular files (`st_nlink > 1`) via `(st_dev, st_ino)`.
-/// - Avoids following symlinks, crossing mount boundaries, or double-counting APFS root firmlinks.
+/// - Skips symlinks, mount boundaries, APFS root firmlinks, dataless cloud-only directories (`UF_DATALESS`), and remote `Library/CloudStorage` providers.
+/// - Batches progress updates per directory to eliminate lock contention across 2M+ files.
 public enum DiskSpaceScanner {
     private static let packageExtensions: Set<String> = [
         "app", "appex", "framework", "bundle", "xcodeproj", "xcworkspace", "xcarchive", "photoslibrary"
@@ -65,7 +67,8 @@ public enum DiskSpaceScanner {
             volume: volume,
             elapsedSeconds: elapsed,
             totalFiles: finalSnapshot.scannedFiles,
-            totalDirectories: finalSnapshot.scannedDirectories
+            totalDirectories: finalSnapshot.scannedDirectories,
+            categoryTotals: context.categoryTotals.snapshot()
         )
     }
 
@@ -94,29 +97,49 @@ public enum DiskSpaceScanner {
         )
     }
 
-    private static func scanRootParallel(rootPath: String, context: ScanContext) async throws -> DiskNode {
-        let fd = Darwin.open(rootPath, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
-        guard fd >= 0 else {
-            return makeDirectoryNode(path: rootPath, children: [], isPackage: isPackageDirectory(name: rootName(rootPath)))
-        }
+    private struct DirEntryInfo: Sendable {
+        let path: String
+        let name: String
+        let isPackage: Bool
+    }
+
+    private struct Depth0Plan: Sendable {
+        let info: DirEntryInfo
+        let directFiles: [DiskNode]
+        let childDirs: [DirEntryInfo]
+    }
+
+    private struct ScannedWorkItem: Sendable {
+        let parentIndex: Int // -1 means direct child of root
+        let node: DiskNode
+    }
+
+    /// Reads immediate entries of a single directory without recursing.
+    private static func listImmediate(
+        path: String,
+        context: ScanContext
+    ) throws -> (files: [DiskNode], subdirs: [DirEntryInfo]) {
+        let fd = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
+        guard fd >= 0 else { return ([], []) }
         guard let dir = fdopendir(fd) else {
             Darwin.close(fd)
-            return makeDirectoryNode(path: rootPath, children: [], isPackage: isPackageDirectory(name: rootName(rootPath)))
+            return ([], [])
         }
         defer { closedir(dir) }
 
-        var subdirs: [(path: String, name: String, isPackage: Bool)] = []
-        var directChildren: [DiskNode] = []
-
-        context.progressTracker.incrementDirectory(path: rootPath)
+        var files: [DiskNode] = []
+        var subdirs: [DirEntryInfo] = []
+        var localFiles = 0
+        var localBytes: Int64 = 0
+        var localCats: [DiskFileCategory: Int64] = [:]
 
         while let entry = readdir(dir) {
             try Task.checkCancellation()
             let name = entryName(entry)
             if name == "." || name == ".." { continue }
 
-            let childPath = joinPath(parent: rootPath, child: name)
-            if context.rootIsFilesystemRoot && rootSkippedPaths.contains(childPath) {
+            let childPath = joinPath(parent: path, child: name)
+            if shouldSkipDirectory(path: childPath, context: context) {
                 continue
             }
 
@@ -126,52 +149,106 @@ public enum DiskSpaceScanner {
             if fileType == S_IFLNK { continue }
 
             if fileType == S_IFDIR {
+                if (st.st_flags & ufDatalessFlag) != 0 { continue }
                 if context.sameFileSystemOnly && st.st_dev != context.rootDevice { continue }
-                subdirs.append((childPath, name, isPackageDirectory(name: name)))
+                subdirs.append(DirEntryInfo(path: childPath, name: name, isPackage: isPackageDirectory(name: name)))
             } else if fileType == S_IFREG {
-                if let fileNode = processRegularFile(name: name, path: childPath, st: st, context: context) {
-                    directChildren.append(fileNode)
+                if let fileNode = processRegularFile(
+                    name: name,
+                    path: childPath,
+                    st: st,
+                    context: context,
+                    localFiles: &localFiles,
+                    localBytes: &localBytes,
+                    localCats: &localCats
+                ) {
+                    files.append(fileNode)
                 }
             }
         }
 
-        // Fan out top-level subdirectories across up to 8 concurrent tasks.
-        let maxConcurrency = 8
-        var scannedSubdirs: [DiskNode] = []
-        scannedSubdirs.reserveCapacity(subdirs.count)
+        context.progressTracker.addBatch(files: localFiles, directories: 1, bytes: localBytes, path: path)
+        if !localCats.isEmpty {
+            context.categoryTotals.merge(localCats)
+        }
+        return (files, subdirs)
+    }
 
-        try await withThrowingTaskGroup(of: DiskNode.self) { group in
-            var iterator = subdirs.makeIterator()
+    private static func scanRootParallel(rootPath: String, context: ScanContext) async throws -> DiskNode {
+        let (rootFiles, depth0Dirs) = try listImmediate(path: rootPath, context: context)
+
+        // Expand non-package depth-0 directories one level so huge trees (e.g. ~/Library)
+        // fan out their depth-1 children across all CPU cores instead of running on 1 core.
+        var plans: [Depth0Plan] = []
+        var workQueue: [(parentIndex: Int, entry: DirEntryInfo)] = []
+
+        for dir in depth0Dirs {
+            if dir.isPackage {
+                workQueue.append((-1, dir))
+            } else {
+                let (d0Files, d1Dirs) = try listImmediate(path: dir.path, context: context)
+                let planIdx = plans.count
+                plans.append(Depth0Plan(info: dir, directFiles: d0Files, childDirs: d1Dirs))
+                for d1 in d1Dirs {
+                    workQueue.append((planIdx, d1))
+                }
+            }
+        }
+
+        let maxConcurrency = max(8, ProcessInfo.processInfo.activeProcessorCount)
+        var rootSubdirNodes: [DiskNode] = []
+        var planChildren: [[DiskNode]] = Array(repeating: [], count: plans.count)
+
+        try await withThrowingTaskGroup(of: ScannedWorkItem.self) { group in
+            var iterator = workQueue.makeIterator()
             var active = 0
 
-            while active < maxConcurrency, let item = iterator.next() {
+            while active < maxConcurrency, let work = iterator.next() {
                 active += 1
                 group.addTask {
-                    try scanDirectorySync(
-                        path: item.path,
-                        name: item.name,
-                        isPackage: item.isPackage,
+                    let node = try scanDirectorySync(
+                        path: work.entry.path,
+                        name: work.entry.name,
+                        isPackage: work.entry.isPackage,
                         context: context
                     )
+                    return ScannedWorkItem(parentIndex: work.parentIndex, node: node)
                 }
             }
 
-            while let node = try await group.next() {
-                scannedSubdirs.append(node)
-                if let item = iterator.next() {
+            while let result = try await group.next() {
+                if result.parentIndex < 0 {
+                    rootSubdirNodes.append(result.node)
+                } else {
+                    planChildren[result.parentIndex].append(result.node)
+                }
+                if let work = iterator.next() {
                     group.addTask {
-                        try scanDirectorySync(
-                            path: item.path,
-                            name: item.name,
-                            isPackage: item.isPackage,
+                        let node = try scanDirectorySync(
+                            path: work.entry.path,
+                            name: work.entry.name,
+                            isPackage: work.entry.isPackage,
                             context: context
                         )
+                        return ScannedWorkItem(parentIndex: work.parentIndex, node: node)
                     }
                 }
             }
         }
 
-        let allChildren = directChildren + scannedSubdirs
+        for (idx, plan) in plans.enumerated() {
+            let combined = plan.directFiles + planChildren[idx]
+            let node = makeDirectoryNode(
+                path: plan.info.path,
+                explicitName: plan.info.name,
+                children: combined,
+                isPackage: plan.info.isPackage,
+                maxChildren: context.maxChildrenPerNode
+            )
+            rootSubdirNodes.append(node)
+        }
+
+        let allChildren = rootFiles + rootSubdirNodes
         return makeDirectoryNode(
             path: rootPath,
             children: allChildren,
@@ -187,10 +264,33 @@ public enum DiskSpaceScanner {
         context: ScanContext
     ) throws -> DiskNode {
         try Task.checkCancellation()
-        context.progressTracker.incrementDirectory(path: path)
+
+        var localCats: [DiskFileCategory: Int64] = [:]
+        let node = try scanDirectoryRecursive(
+            path: path,
+            name: name,
+            isPackage: isPackage,
+            context: context,
+            localCats: &localCats
+        )
+        if !localCats.isEmpty {
+            context.categoryTotals.merge(localCats)
+        }
+        return node
+    }
+
+    private static func scanDirectoryRecursive(
+        path: String,
+        name: String,
+        isPackage: Bool,
+        context: ScanContext,
+        localCats: inout [DiskFileCategory: Int64]
+    ) throws -> DiskNode {
+        try Task.checkCancellation()
 
         let fd = Darwin.open(path, O_RDONLY | O_DIRECTORY | O_CLOEXEC)
         guard fd >= 0 else {
+            context.progressTracker.addBatch(files: 0, directories: 1, bytes: 0, path: path)
             return DiskNode(
                 name: name,
                 path: path,
@@ -204,6 +304,7 @@ public enum DiskSpaceScanner {
         }
         guard let dir = fdopendir(fd) else {
             Darwin.close(fd)
+            context.progressTracker.addBatch(files: 0, directories: 1, bytes: 0, path: path)
             return DiskNode(
                 name: name,
                 path: path,
@@ -218,14 +319,18 @@ public enum DiskSpaceScanner {
         defer { closedir(dir) }
 
         var children: [DiskNode] = []
+        var localFiles = 0
+        var localBytes: Int64 = 0
 
         while let entry = readdir(dir) {
-            try Task.checkCancellation()
+            if (localFiles & 0xFF) == 0 {
+                try Task.checkCancellation()
+            }
             let childName = entryName(entry)
             if childName == "." || childName == ".." { continue }
 
             let childPath = joinPath(parent: path, child: childName)
-            if context.rootIsFilesystemRoot && rootSkippedPaths.contains(childPath) {
+            if shouldSkipDirectory(path: childPath, context: context) {
                 continue
             }
 
@@ -235,21 +340,33 @@ public enum DiskSpaceScanner {
             if fileType == S_IFLNK { continue }
 
             if fileType == S_IFDIR {
+                if (st.st_flags & ufDatalessFlag) != 0 { continue }
                 if context.sameFileSystemOnly && st.st_dev != context.rootDevice { continue }
                 let childIsPkg = isPackageDirectory(name: childName)
-                let subNode = try scanDirectorySync(
+                let subNode = try scanDirectoryRecursive(
                     path: childPath,
                     name: childName,
                     isPackage: childIsPkg,
-                    context: context
+                    context: context,
+                    localCats: &localCats
                 )
                 children.append(subNode)
             } else if fileType == S_IFREG {
-                if let fileNode = processRegularFile(name: childName, path: childPath, st: st, context: context) {
+                if let fileNode = processRegularFile(
+                    name: childName,
+                    path: childPath,
+                    st: st,
+                    context: context,
+                    localFiles: &localFiles,
+                    localBytes: &localBytes,
+                    localCats: &localCats
+                ) {
                     children.append(fileNode)
                 }
             }
         }
+
+        context.progressTracker.addBatch(files: localFiles, directories: 1, bytes: localBytes, path: path)
 
         return makeDirectoryNode(
             path: path,
@@ -260,11 +377,26 @@ public enum DiskSpaceScanner {
         )
     }
 
+    private static func shouldSkipDirectory(path: String, context: ScanContext) -> Bool {
+        if context.rootIsFilesystemRoot && rootSkippedPaths.contains(path) {
+            return true
+        }
+        // Skip macOS FileProvider CloudStorage mount roots (Google Drive, OneDrive, Dropbox)
+        // which can trigger slow network RPCs during recursive readdir.
+        if path.hasSuffix("/Library/CloudStorage") {
+            return true
+        }
+        return false
+    }
+
     private static func processRegularFile(
         name: String,
         path: String,
         st: stat,
-        context: ScanContext
+        context: ScanContext,
+        localFiles: inout Int,
+        localBytes: inout Int64,
+        localCats: inout [DiskFileCategory: Int64]
     ) -> DiskNode? {
         if st.st_nlink > 1 {
             let key = (UInt64(UInt32(bitPattern: st.st_dev)) << 48) ^ st.st_ino
@@ -279,18 +411,17 @@ public enum DiskSpaceScanner {
         }
 
         let category = DiskFileCategory.classify(name: name, path: path, isDirectory: false, isPackage: false)
-        context.progressTracker.addFile(bytes: size, path: path)
+        localFiles += 1
+        localBytes += size
+        localCats[category, default: 0] += size
 
         if size > 0 {
-            let modified = Date(timeIntervalSince1970: TimeInterval(st.st_mtimespec.tv_sec))
             context.topFiles.consider(
-                DiskLargestFile(
-                    name: name,
-                    path: path,
-                    sizeBytes: size,
-                    category: category,
-                    modifiedAt: modified
-                )
+                name: name,
+                path: path,
+                sizeBytes: size,
+                category: category,
+                mtimeSec: st.st_mtimespec.tv_sec
             )
         }
 
@@ -331,7 +462,7 @@ public enum DiskSpaceScanner {
         var category = DiskFileCategory.classify(name: name, path: path, isDirectory: true, isPackage: isPackage)
         if !isPackage && category == .other && totalBytes > 0 {
             if let dominant = categoryTotals.max(by: { $0.value < $1.value }),
-               Double(dominant.value) / Double(totalBytes) > 0.40 {
+               Double(dominant.value) / Double(totalBytes) > 0.35 {
                 category = dominant.key
             }
         }
@@ -376,14 +507,17 @@ public enum DiskSpaceScanner {
     }
 
     private static func isPackageDirectory(name: String) -> Bool {
-        let ext = (name as NSString).pathExtension.lowercased()
-        return packageExtensions.contains(ext)
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else { return false }
+        let next = name.index(after: dot)
+        guard next < name.endIndex else { return false }
+        return packageExtensions.contains(name[next...].lowercased())
     }
 
     private static func rootName(_ path: String) -> String {
         if path == "/" { return "Macintosh HD" }
-        let last = (path as NSString).lastPathComponent
-        return last.isEmpty ? path : last
+        guard let slash = path.lastIndex(of: "/") else { return path }
+        let next = path.index(after: slash)
+        return next < path.endIndex ? String(path[next...]) : path
     }
 
     private static func joinPath(parent: String, child: String) -> String {
@@ -408,6 +542,7 @@ private final class ScanContext: @unchecked Sendable {
     let seenInodes = SeenInodes()
     let topFiles: TopFilesCollector
     let progressTracker: ProgressTracker
+    let categoryTotals = CategoryTotalsCollector()
 
     init(
         rootDevice: dev_t,
@@ -437,11 +572,31 @@ private final class SeenInodes: @unchecked Sendable {
     }
 }
 
+private final class CategoryTotalsCollector: @unchecked Sendable {
+    private let lock = NSLock()
+    private var totals: [DiskFileCategory: Int64] = [:]
+
+    func merge(_ delta: [DiskFileCategory: Int64]) {
+        lock.lock()
+        for (k, v) in delta {
+            totals[k, default: 0] += v
+        }
+        lock.unlock()
+    }
+
+    func snapshot() -> [DiskFileCategory: Int64] {
+        lock.lock()
+        defer { lock.unlock() }
+        return totals
+    }
+}
+
 private final class TopFilesCollector: @unchecked Sendable {
     private let capacity: Int
     private let lock = NSLock()
     private var items: [DiskLargestFile] = []
     private var floorBytes: Int64 = 0
+    private var isFull = false
 
     init(capacity: Int) {
         self.capacity = capacity
@@ -450,24 +605,31 @@ private final class TopFilesCollector: @unchecked Sendable {
         }
     }
 
-    func consider(_ file: DiskLargestFile) {
+    func consider(name: String, path: String, sizeBytes: Int64, category: DiskFileCategory, mtimeSec: Int) {
         guard capacity > 0 else { return }
-        // Fast check before taking lock (benign race acceptable; re-checked under lock).
-        if items.count >= capacity && file.sizeBytes <= floorBytes {
+        if isFull && sizeBytes <= floorBytes {
             return
         }
 
         lock.lock()
         defer { lock.unlock() }
-        if items.count >= capacity && file.sizeBytes <= floorBytes {
+        if items.count >= capacity && sizeBytes <= floorBytes {
             return
         }
+        let file = DiskLargestFile(
+            name: name,
+            path: path,
+            sizeBytes: sizeBytes,
+            category: category,
+            modifiedAt: Date(timeIntervalSince1970: TimeInterval(mtimeSec))
+        )
         items.append(file)
         items.sort { $0.sizeBytes > $1.sizeBytes }
         if items.count > capacity {
             items.removeLast(items.count - capacity)
         }
         if items.count >= capacity {
+            isFull = true
             floorBytes = items.last?.sizeBytes ?? 0
         }
     }
@@ -492,20 +654,12 @@ private final class ProgressTracker: @unchecked Sendable {
         self.callback = callback
     }
 
-    func incrementDirectory(path: String) {
+    func addBatch(files deltaFiles: Int, directories deltaDirs: Int, bytes deltaBytes: Int64, path: String) {
         let emit: DiskScanProgress?
         lock.lock()
-        directories += 1
-        emit = maybeSnapshotLocked(currentPath: path)
-        lock.unlock()
-        if let emit { callback?(emit) }
-    }
-
-    func addFile(bytes fileBytes: Int64, path: String) {
-        let emit: DiskScanProgress?
-        lock.lock()
-        files += 1
-        bytes += fileBytes
+        files += deltaFiles
+        directories += deltaDirs
+        bytes += deltaBytes
         emit = maybeSnapshotLocked(currentPath: path)
         lock.unlock()
         if let emit { callback?(emit) }

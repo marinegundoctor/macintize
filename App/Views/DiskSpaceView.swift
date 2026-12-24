@@ -7,14 +7,14 @@ import UniformTypeIdentifiers
 extension DiskFileCategory {
     var color: Color {
         switch self {
-        case .applications: return .blue
-        case .developer: return .indigo
-        case .videoAudio: return .orange
-        case .images: return .pink
-        case .archives: return .yellow
-        case .documents: return .teal
-        case .cachesLogs: return .cyan
-        case .other: return .gray
+        case .applications: return Color(red: 0.20, green: 0.56, blue: 0.98)
+        case .developer: return Color(red: 0.45, green: 0.38, blue: 0.96)
+        case .videoAudio: return Color(red: 0.96, green: 0.52, blue: 0.16)
+        case .images: return Color(red: 0.92, green: 0.28, blue: 0.56)
+        case .archives: return Color(red: 0.92, green: 0.72, blue: 0.12)
+        case .documents: return Color(red: 0.16, green: 0.74, blue: 0.56)
+        case .cachesLogs: return Color(red: 0.14, green: 0.76, blue: 0.88)
+        case .other: return Color(red: 0.46, green: 0.50, blue: 0.62)
         }
     }
 
@@ -29,6 +29,25 @@ extension DiskFileCategory {
         case .cachesLogs: return "clock.arrow.circlepath"
         case .other: return "doc"
         }
+    }
+}
+
+private enum DiskFolderPalette {
+    static let hues: [Color] = [
+        Color(red: 0.16, green: 0.72, blue: 0.92), // Cyan
+        Color(red: 0.94, green: 0.45, blue: 0.24), // Coral
+        Color(red: 0.90, green: 0.72, blue: 0.14), // Gold
+        Color(red: 0.22, green: 0.76, blue: 0.52), // Emerald
+        Color(red: 0.54, green: 0.40, blue: 0.96), // Violet
+        Color(red: 0.92, green: 0.30, blue: 0.58), // Rose
+        Color(red: 0.24, green: 0.56, blue: 0.98), // Sky Blue
+        Color(red: 0.64, green: 0.78, blue: 0.20), // Lime
+        Color(red: 0.96, green: 0.58, blue: 0.18), // Amber
+        Color(red: 0.30, green: 0.68, blue: 0.78), // Teal
+    ]
+
+    static func color(forBranchIndex index: Int) -> Color {
+        hues[abs(index) % hues.count]
     }
 }
 
@@ -53,8 +72,8 @@ struct DiskSpaceView: View {
         VStack(spacing: 0) {
             SectionHeaderView(
                 title: "Disk Space Visualizer",
-                subtitle: "Explore storage visually with interactive Sunburst rings, a Squarified Treemap, and Top 50 largest files.",
-                helpText: "Uses a fast concurrent POSIX scanner that deduplicates hardlinks, skips symlinks and mount boundaries, and integrates directly with PathSafetyPolicy, Move to Trash, Undo History, and Summary savings tracking. Drag any folder onto this view to scan it."
+                subtitle: "Explore storage visually with interactive Sunburst rings, a cushion-shaded Squarified Treemap, and Top 50 largest files.",
+                helpText: "Uses a fast multi-core POSIX scanner that deduplicates hardlinks, skips symlinks, mount boundaries, and remote CloudStorage mounts, and integrates directly with PathSafetyPolicy, Move to Trash, Undo History, and Summary savings tracking. Drag any folder onto this view to scan it."
             ) {
                 HStack(spacing: 8) {
                     targetMenu
@@ -89,12 +108,16 @@ struct DiskSpaceView: View {
                 navigationBar(focus: focus)
                 Divider()
 
-                HSplitView {
-                    leftVisualizationPane(result: result, focus: focus)
-                        .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
+                if model.diskVisualizerMode == .largestFiles {
+                    largestFilesWorkspace(result: result)
+                } else {
+                    HSplitView {
+                        leftVisualizationPane(focus: focus)
+                            .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
 
-                    rightDetailListPane(focus: focus)
-                        .frame(minWidth: 330, idealWidth: 380, maxWidth: 520, maxHeight: .infinity)
+                        rightDetailListPane(focus: focus)
+                            .frame(minWidth: 330, idealWidth: 380, maxWidth: 520, maxHeight: .infinity)
+                    }
                 }
             } else {
                 emptyLaunchView
@@ -224,7 +247,7 @@ struct DiskSpaceView: View {
             Spacer()
 
             if let result = model.diskScanResult {
-                Text(String(format: "%d files · %.1fs", result.totalFiles, result.elapsedSeconds))
+                Text(String(format: "%@ files · %.1fs", result.totalFiles.formatted(), result.elapsedSeconds))
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -234,41 +257,58 @@ struct DiskSpaceView: View {
 
     private func navigationBar(focus: DiskNode) -> some View {
         HStack(spacing: 10) {
-            Button {
-                model.navigateDiskUp()
-            } label: {
-                Image(systemName: "arrow.up")
-            }
-            .buttonStyle(.bordered)
-            .controlSize(.small)
-            .disabled(model.diskBreadcrumbs.count <= 1)
-            .help("Go up to parent folder")
+            if model.diskVisualizerMode != .largestFiles {
+                Button {
+                    model.navigateDiskUp()
+                } label: {
+                    Image(systemName: "arrow.up")
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.diskBreadcrumbs.count <= 1)
+                .help("Go up to parent folder")
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 4) {
-                    ForEach(Array(model.diskBreadcrumbs.enumerated()), id: \.element.id) { idx, crumb in
-                        if idx > 0 {
-                            Image(systemName: "chevron.right")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 4) {
+                        ForEach(Array(model.diskBreadcrumbs.enumerated()), id: \.element.id) { idx, crumb in
+                            if idx > 0 {
+                                Image(systemName: "chevron.right")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            Button(crumb.name) {
+                                model.drillIntoDiskNode(crumb)
+                            }
+                            .buttonStyle(.plain)
+                            .font(.caption.weight(idx == model.diskBreadcrumbs.count - 1 ? .semibold : .regular))
+                            .foregroundStyle(idx == model.diskBreadcrumbs.count - 1 ? .primary : .secondary)
+                            .padding(.horizontal, 6)
+                            .padding(.vertical, 3)
+                            .background(
+                                RoundedRectangle(cornerRadius: 5)
+                                    .fill(idx == model.diskBreadcrumbs.count - 1 ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
+                            )
                         }
-                        Button(crumb.name) {
-                            model.drillIntoDiskNode(crumb)
-                        }
-                        .buttonStyle(.plain)
-                        .font(.caption.weight(idx == model.diskBreadcrumbs.count - 1 ? .semibold : .regular))
-                        .foregroundStyle(idx == model.diskBreadcrumbs.count - 1 ? .primary : .secondary)
-                        .padding(.horizontal, 6)
-                        .padding(.vertical, 3)
-                        .background(
-                            RoundedRectangle(cornerRadius: 5)
-                                .fill(idx == model.diskBreadcrumbs.count - 1 ? Color.accentColor.opacity(0.14) : Color.primary.opacity(0.05))
-                        )
                     }
                 }
+            } else {
+                Label("Largest individual files in \(model.diskScanResult?.root.name ?? targetDisplayName)", systemImage: "doc.text.magnifyingglass")
+                    .font(.caption.weight(.medium))
+                    .foregroundStyle(.secondary)
             }
 
             Spacer(minLength: 8)
+
+            if model.diskVisualizerMode != .largestFiles {
+                Picker("Color", selection: $model.diskColorScheme) {
+                    ForEach(DiskColorScheme.allCases) { scheme in
+                        Text(scheme.rawValue).tag(scheme)
+                    }
+                }
+                .labelsHidden()
+                .frame(width: 118)
+                .help("Color tiles and rings by file type or by top-level folder")
+            }
 
             Picker("", selection: $model.diskVisualizerMode) {
                 ForEach(DiskVisualizerMode.allCases) { mode in
@@ -400,13 +440,14 @@ struct DiskSpaceView: View {
         .buttonStyle(.plain)
     }
 
-    private func leftVisualizationPane(result: DiskScanResult, focus: DiskNode) -> some View {
+    private func leftVisualizationPane(focus: DiskNode) -> some View {
         VStack(spacing: 0) {
             switch model.diskVisualizerMode {
             case .sunburst:
                 SunburstChartView(
                     focusNode: focus,
                     canGoUp: model.diskBreadcrumbs.count > 1,
+                    colorScheme: model.diskColorScheme,
                     hoveredNodeID: $model.diskHoveredNodeID,
                     onGoUp: { model.navigateDiskUp() },
                     onSelectNode: { node in
@@ -426,6 +467,7 @@ struct DiskSpaceView: View {
             case .treemap:
                 TreemapChartView(
                     focusNode: focus,
+                    colorScheme: model.diskColorScheme,
                     hoveredNodeID: $model.diskHoveredNodeID,
                     onSelectNode: { node in
                         if node.isDirectory && !node.isAggregatedGroup {
@@ -435,14 +477,14 @@ struct DiskSpaceView: View {
                         }
                     }
                 )
-                .padding(12)
+                .padding(10)
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
 
                 Divider()
                 chartLegendAndHoverStrip(focus: focus)
 
             case .largestFiles:
-                largestFilesList(result.largestFiles)
+                EmptyView()
             }
         }
     }
@@ -458,7 +500,7 @@ struct DiskSpaceView: View {
                         .font(.caption.weight(.semibold))
                     Text("·")
                         .foregroundStyle(.tertiary)
-                    Text(hovered.isAggregatedGroup ? "Combined tail entries" : hovered.path)
+                    Text(hovered.isAggregatedGroup ? "Combined smaller entries" : hovered.path)
                         .font(.caption)
                         .foregroundStyle(.secondary)
                         .lineLimit(1)
@@ -467,7 +509,7 @@ struct DiskSpaceView: View {
                     Text(Formatting.byteString(hovered.sizeBytes))
                         .font(.caption.weight(.semibold).monospacedDigit())
                 } else {
-                    Text(focus.isDirectory ? "Hover an arc or tile to inspect · Click a folder to drill down" : focus.name)
+                    Text("Hover an arc or tile to inspect · Click any folder to drill down")
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
@@ -477,16 +519,34 @@ struct DiskSpaceView: View {
                 }
             }
 
-            ScrollView(.horizontal, showsIndicators: false) {
-                HStack(spacing: 12) {
-                    ForEach(DiskFileCategory.allCases, id: \.self) { category in
-                        HStack(spacing: 4) {
-                            Circle()
-                                .fill(category.color)
-                                .frame(width: 7, height: 7)
-                            Text(category.rawValue)
-                                .font(.caption2)
-                                .foregroundStyle(.secondary)
+            if model.diskColorScheme == .byCategory {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(DiskFileCategory.allCases, id: \.self) { category in
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(category.color)
+                                    .frame(width: 7, height: 7)
+                                Text(category.rawValue)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    }
+                }
+            } else {
+                ScrollView(.horizontal, showsIndicators: false) {
+                    HStack(spacing: 12) {
+                        ForEach(Array(focus.children.prefix(8).enumerated()), id: \.element.id) { idx, child in
+                            HStack(spacing: 4) {
+                                Circle()
+                                    .fill(DiskFolderPalette.color(forBranchIndex: idx))
+                                    .frame(width: 7, height: 7)
+                                Text(child.name)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
                         }
                     }
                 }
@@ -520,8 +580,11 @@ struct DiskSpaceView: View {
                     description: Text("No local files were measured in this folder.")
                 )
             } else {
-                List(focus.children) { child in
-                    diskChildRow(child: child, parentTotal: max(1, focus.sizeBytes))
+                List(Array(focus.children.enumerated()), id: \.element.id) { idx, child in
+                    let accentColor = model.diskColorScheme == .byFolder
+                        ? DiskFolderPalette.color(forBranchIndex: idx)
+                        : child.category.color
+                    diskChildRow(child: child, parentTotal: max(1, focus.sizeBytes), accentColor: accentColor)
                         .onHover { hovering in
                             if hovering {
                                 model.diskHoveredNodeID = child.id
@@ -535,7 +598,7 @@ struct DiskSpaceView: View {
         }
     }
 
-    private func diskChildRow(child: DiskNode, parentTotal: Int64) -> some View {
+    private func diskChildRow(child: DiskNode, parentTotal: Int64, accentColor: Color) -> some View {
         let fraction = min(1.0, max(0.0, Double(child.sizeBytes) / Double(parentTotal)))
         let selectable = model.isDiskPathSelectable(child.path, isAggregated: child.isAggregatedGroup)
         let isDirectlySelected = model.selectedDiskItems[child.path] != nil
@@ -558,12 +621,12 @@ struct DiskSpaceView: View {
                     .font(.caption)
                     .foregroundStyle(.tertiary)
                     .frame(width: 18)
-                    .help(child.isAggregatedGroup ? "Grouped smaller items; drill into specific files in Finder if needed." : "Protected system or personal path (blocked by PathSafetyPolicy).")
+                    .help(child.isAggregatedGroup ? "Grouped smaller items; drill into specific files in Finder if needed." : "Protected system or root personal folder (drill inside to select individual files).")
             }
 
             Image(systemName: child.isAggregatedGroup ? "square.stack.3d.down.right" : (child.isDirectory ? (child.isPackage ? "shippingbox.fill" : "folder.fill") : child.category.systemImage))
                 .font(.callout)
-                .foregroundStyle(child.category.color)
+                .foregroundStyle(accentColor)
                 .frame(width: 18)
 
             VStack(alignment: .leading, spacing: 3) {
@@ -581,7 +644,7 @@ struct DiskSpaceView: View {
                         ZStack(alignment: .leading) {
                             Capsule().fill(Color.primary.opacity(0.08))
                             Capsule()
-                                .fill(child.category.color.opacity(0.85))
+                                .fill(accentColor.opacity(0.85))
                                 .frame(width: max(2, geo.size.width * CGFloat(fraction)))
                         }
                     }
@@ -657,88 +720,391 @@ struct DiskSpaceView: View {
         }
     }
 
-    private func largestFilesList(_ files: [DiskLargestFile]) -> some View {
-        VStack(spacing: 0) {
-            if files.isEmpty {
-                ContentUnavailableView(
-                    "No Files Found",
-                    systemImage: "doc",
-                    description: Text("No individual local files were recorded in this scan.")
-                )
-            } else {
-                List(files) { file in
-                    let selectable = model.isDiskPathSelectable(file.path)
-                    let isSelected = model.selectedDiskItems[file.path] != nil
-                    let isCovered = !isSelected && model.isDiskPathSelectedOrCovered(file.path)
+    // MARK: - Top 50 Files Dedicated Workspace (List + File Inspector & Category Breakdown)
 
-                    HStack(spacing: 10) {
-                        if selectable {
-                            Toggle("", isOn: Binding(
-                                get: { isSelected || isCovered },
-                                set: { _ in
-                                    model.toggleDiskSelection(path: file.path, sizeBytes: file.sizeBytes)
+    private func filteredLargestFiles(in result: DiskScanResult) -> [DiskLargestFile] {
+        var list = result.largestFiles
+        if let cat = model.largestFilesCategoryFilter {
+            list = list.filter { $0.category == cat }
+        }
+        let q = model.largestFilesSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            list = list.filter {
+                $0.name.lowercased().contains(q) || $0.path.lowercased().contains(q)
+            }
+        }
+        return list
+    }
+
+    private func largestFilesWorkspace(result: DiskScanResult) -> some View {
+        let visibleFiles = filteredLargestFiles(in: result)
+        let inspectedFile = visibleFiles.first(where: { $0.id == model.selectedLargestFileID }) ?? visibleFiles.first
+
+        return HSplitView {
+            VStack(spacing: 0) {
+                // Filter bar: search + category chips
+                HStack(spacing: 8) {
+                    HStack(spacing: 5) {
+                        Image(systemName: "magnifyingglass")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                        TextField("Filter filename or path…", text: $model.largestFilesSearchText)
+                            .textFieldStyle(.plain)
+                            .font(.callout)
+                        if !model.largestFilesSearchText.isEmpty {
+                            Button {
+                                model.largestFilesSearchText = ""
+                            } label: {
+                                Image(systemName: "xmark.circle.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(.horizontal, 8)
+                    .padding(.vertical, 5)
+                    .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+                    .frame(width: 210)
+
+                    ScrollView(.horizontal, showsIndicators: false) {
+                        HStack(spacing: 6) {
+                            categoryFilterChip(
+                                title: "All (\(result.largestFiles.count))",
+                                color: .accentColor,
+                                isSelected: model.largestFilesCategoryFilter == nil
+                            ) {
+                                model.largestFilesCategoryFilter = nil
+                            }
+                            ForEach(DiskFileCategory.allCases, id: \.self) { category in
+                                let count = result.largestFiles.filter { $0.category == category }.count
+                                if count > 0 {
+                                    categoryFilterChip(
+                                        title: "\(category.rawValue) (\(count))",
+                                        color: category.color,
+                                        isSelected: model.largestFilesCategoryFilter == category
+                                    ) {
+                                        model.largestFilesCategoryFilter = (model.largestFilesCategoryFilter == category) ? nil : category
+                                    }
                                 }
-                            ))
-                            .labelsHidden()
-                            .disabled(isCovered)
-                        } else {
-                            Image(systemName: "lock.fill")
-                                .font(.caption)
-                                .foregroundStyle(.tertiary)
+                            }
+                        }
+                    }
+                }
+                .padding(.horizontal, 12)
+                .padding(.vertical, 8)
+                .background(Color.primary.opacity(0.02))
+
+                Divider()
+
+                if visibleFiles.isEmpty {
+                    ContentUnavailableView(
+                        "No Matching Files",
+                        systemImage: "doc.text.magnifyingglass",
+                        description: Text("Try clearing the search or category filter.")
+                    )
+                } else {
+                    List(visibleFiles) { file in
+                        let selectable = model.isDiskPathSelectable(file.path)
+                        let isStaged = model.selectedDiskItems[file.path] != nil
+                        let isCovered = !isStaged && model.isDiskPathSelectedOrCovered(file.path)
+                        let isInspected = inspectedFile?.id == file.id
+
+                        HStack(spacing: 10) {
+                            if selectable {
+                                Toggle("", isOn: Binding(
+                                    get: { isStaged || isCovered },
+                                    set: { _ in
+                                        model.toggleDiskSelection(path: file.path, sizeBytes: file.sizeBytes)
+                                    }
+                                ))
+                                .labelsHidden()
+                                .disabled(isCovered)
+                            } else {
+                                Image(systemName: "lock.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                                    .frame(width: 18)
+                                    .help("Protected system or sensitive personal path (blocked by PathSafetyPolicy).")
+                            }
+
+                            Image(systemName: file.category.systemImage)
+                                .foregroundStyle(file.category.color)
                                 .frame(width: 18)
-                                .help("Protected system or personal path (blocked by PathSafetyPolicy).")
+
+                            VStack(alignment: .leading, spacing: 2) {
+                                HStack(spacing: 6) {
+                                    Text(file.name)
+                                        .font(.callout.weight(.medium))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                    Text(file.category.rawValue)
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 1)
+                                        .background(Capsule().fill(file.category.color.opacity(0.16)))
+                                        .foregroundStyle(file.category.color)
+                                        .fixedSize()
+                                }
+                                Text(file.url.deletingLastPathComponent().path)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                                    .truncationMode(.middle)
+                            }
+
+                            Spacer(minLength: 8)
+
+                            Text(Formatting.byteString(file.sizeBytes))
+                                .font(.callout.weight(.semibold).monospacedDigit())
+                                .fixedSize()
+
+                            Button {
+                                quickLookURL = file.url
+                            } label: {
+                                Image(systemName: "eye")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Quick Look preview")
+
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                            } label: {
+                                Image(systemName: "magnifyingglass")
+                                    .font(.caption)
+                            }
+                            .buttonStyle(.borderless)
+                            .help("Reveal in Finder")
+                        }
+                        .padding(.vertical, 3)
+                        .padding(.horizontal, 4)
+                        .background(
+                            RoundedRectangle(cornerRadius: 6)
+                                .fill(isInspected ? Color.accentColor.opacity(0.14) : Color.clear)
+                        )
+                        .contentShape(Rectangle())
+                        .onTapGesture {
+                            model.selectedLargestFileID = file.id
+                        }
+                        .onTapGesture(count: 2) {
+                            quickLookURL = file.url
+                        }
+                    }
+                    .listStyle(.inset)
+                }
+            }
+            .frame(minWidth: 500, maxWidth: .infinity, maxHeight: .infinity)
+
+            largestFileInspectorPane(file: inspectedFile, result: result)
+                .frame(minWidth: 300, idealWidth: 330, maxWidth: 420, maxHeight: .infinity)
+        }
+    }
+
+    private func categoryFilterChip(title: String, color: Color, isSelected: Bool, action: @escaping () -> Void) -> some View {
+        Button(action: action) {
+            Text(title)
+                .font(.caption2.weight(isSelected ? .semibold : .regular))
+                .padding(.horizontal, 8)
+                .padding(.vertical, 4)
+                .background(
+                    Capsule().fill(isSelected ? color.opacity(0.24) : Color.primary.opacity(0.06))
+                )
+                .overlay(
+                    Capsule().stroke(isSelected ? color : Color.clear, lineWidth: 1)
+                )
+                .foregroundStyle(isSelected ? color : .secondary)
+        }
+        .buttonStyle(.plain)
+        .fixedSize()
+    }
+
+    private func largestFileInspectorPane(file: DiskLargestFile?, result: DiskScanResult) -> some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                if let file {
+                    let selectable = model.isDiskPathSelectable(file.path)
+                    let isStaged = model.selectedDiskItems[file.path] != nil
+
+                    VStack(alignment: .leading, spacing: 12) {
+                        Text("File Inspector")
+                            .font(.caption.weight(.semibold))
+                            .foregroundStyle(.secondary)
+                            .textCase(.uppercase)
+
+                        HStack(alignment: .top, spacing: 12) {
+                            Image(nsImage: NSWorkspace.shared.icon(forFile: file.path))
+                                .resizable()
+                                .frame(width: 44, height: 44)
+                            VStack(alignment: .leading, spacing: 4) {
+                                Text(file.name)
+                                    .font(.headline)
+                                    .textSelection(.enabled)
+                                    .fixedSize(horizontal: false, vertical: true)
+                                HStack(spacing: 6) {
+                                    Text(Formatting.byteString(file.sizeBytes))
+                                        .font(.callout.weight(.semibold).monospacedDigit())
+                                    Text(file.category.rawValue)
+                                        .font(.caption2)
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Capsule().fill(file.category.color.opacity(0.18)))
+                                        .foregroundStyle(file.category.color)
+                                }
+                            }
                         }
 
-                        Image(systemName: file.category.systemImage)
-                            .foregroundStyle(file.category.color)
-                            .frame(width: 18)
-
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(file.name)
-                                    .font(.callout.weight(.medium))
-                                    .lineLimit(1)
-                                Text(file.category.rawValue)
-                                    .font(.caption2)
-                                    .padding(.horizontal, 6)
-                                    .padding(.vertical, 1)
-                                    .background(Capsule().fill(file.category.color.opacity(0.16)))
-                                    .foregroundStyle(file.category.color)
-                            }
+                        VStack(alignment: .leading, spacing: 6) {
+                            Text("Location")
+                                .font(.caption2.weight(.semibold))
+                                .foregroundStyle(.secondary)
                             Text(file.url.deletingLastPathComponent().path)
                                 .font(.caption)
                                 .foregroundStyle(.secondary)
-                                .lineLimit(1)
-                                .truncationMode(.middle)
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if let modified = file.modifiedAt {
+                                Text("Modified: \(modified.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.tertiary)
+                            }
                         }
 
-                        Spacer()
+                        VStack(spacing: 8) {
+                            HStack(spacing: 8) {
+                                Button {
+                                    model.locateInChart(filePath: file.path, mode: .treemap)
+                                } label: {
+                                    Label("Show in Treemap", systemImage: "square.grid.3x3.topleft.filled")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
 
-                        Text(Formatting.byteString(file.sizeBytes))
-                            .font(.callout.weight(.medium).monospacedDigit())
+                                Button {
+                                    model.locateInChart(filePath: file.path, mode: .sunburst)
+                                } label: {
+                                    Label("Sunburst", systemImage: "chart.pie")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
 
-                        Button {
-                            quickLookURL = file.url
-                        } label: {
-                            Image(systemName: "eye")
-                                .font(.caption)
+                            HStack(spacing: 8) {
+                                Button {
+                                    quickLookURL = file.url
+                                } label: {
+                                    Label("Quick Look", systemImage: "eye")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+
+                                Button {
+                                    NSWorkspace.shared.activateFileViewerSelecting([file.url])
+                                } label: {
+                                    Label("Finder", systemImage: "magnifyingglass")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                            }
+
+                            if selectable {
+                                Button {
+                                    model.toggleDiskSelection(path: file.path, sizeBytes: file.sizeBytes)
+                                } label: {
+                                    Label(
+                                        isStaged ? "Unstage from Trash" : "Stage for Trash",
+                                        systemImage: isStaged ? "checkmark.circle.fill" : "trash"
+                                    )
+                                    .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.borderedProminent)
+                                .tint(isStaged ? .secondary : .red)
+                                .controlSize(.small)
+                            } else {
+                                Label("Protected by PathSafetyPolicy", systemImage: "lock.fill")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                                    .frame(maxWidth: .infinity, alignment: .leading)
+                            }
                         }
-                        .buttonStyle(.borderless)
-                        .help("Quick Look preview")
-
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([file.url])
-                        } label: {
-                            Image(systemName: "magnifyingglass")
-                                .font(.caption)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Reveal in Finder")
                     }
-                    .padding(.vertical, 2)
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
                 }
-                .listStyle(.inset)
+
+                // Category breakdown of the full scan
+                let sortedCats = DiskFileCategory.allCases
+                    .map { ($0, result.categoryTotals[$0] ?? 0) }
+                    .filter { $0.1 > 0 }
+                    .sorted { $0.1 > $1.1 }
+                let totalCatBytes = max(Int64(1), sortedCats.reduce(0) { $0 + $1.1 })
+
+                if !sortedCats.isEmpty {
+                    VStack(alignment: .leading, spacing: 10) {
+                        HStack {
+                            Text("Storage by File Type")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.secondary)
+                                .textCase(.uppercase)
+                            Spacer()
+                            if model.largestFilesCategoryFilter != nil {
+                                Button("Reset") {
+                                    model.largestFilesCategoryFilter = nil
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.caption2)
+                            }
+                        }
+
+                        ForEach(sortedCats, id: \.0) { category, bytes in
+                            let fraction = Double(bytes) / Double(totalCatBytes)
+                            let active = model.largestFilesCategoryFilter == category
+                            Button {
+                                model.largestFilesCategoryFilter = active ? nil : category
+                            } label: {
+                                VStack(alignment: .leading, spacing: 4) {
+                                    HStack(spacing: 6) {
+                                        Circle()
+                                            .fill(category.color)
+                                            .frame(width: 8, height: 8)
+                                        Text(category.rawValue)
+                                            .font(.caption.weight(active ? .semibold : .regular))
+                                            .lineLimit(1)
+                                        Spacer()
+                                        Text(Formatting.byteString(bytes))
+                                            .font(.caption.monospacedDigit())
+                                            .foregroundStyle(.secondary)
+                                    }
+                                    GeometryReader { geo in
+                                        ZStack(alignment: .leading) {
+                                            Capsule().fill(Color.primary.opacity(0.08))
+                                            Capsule()
+                                                .fill(category.color.opacity(active ? 1.0 : 0.8))
+                                                .frame(width: max(3, geo.size.width * CGFloat(fraction)))
+                                        }
+                                    }
+                                    .frame(height: 5)
+                                }
+                                .padding(.vertical, 3)
+                                .padding(.horizontal, 6)
+                                .background(
+                                    RoundedRectangle(cornerRadius: 6)
+                                        .fill(active ? category.color.opacity(0.12) : Color.clear)
+                                )
+                            }
+                            .buttonStyle(.plain)
+                        }
+                    }
+                    .padding(12)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+                }
             }
+            .padding(12)
         }
     }
 
@@ -807,10 +1173,13 @@ struct DiskSpaceView: View {
     }
 }
 
+// MARK: - Sunburst Chart
+
 private struct SunburstArc: Identifiable {
     let id: String
     let node: DiskNode
     let depth: Int
+    let branchIndex: Int
     let startAngle: Double
     let endAngle: Double
 }
@@ -818,6 +1187,7 @@ private struct SunburstArc: Identifiable {
 private struct SunburstChartView: View {
     let focusNode: DiskNode
     let canGoUp: Bool
+    let colorScheme: DiskColorScheme
     @Binding var hoveredNodeID: String?
     let onGoUp: () -> Void
     let onSelectNode: (DiskNode) -> Void
@@ -830,6 +1200,7 @@ private struct SunburstChartView: View {
         buildArcs(
             parent: focusNode,
             depth: 1,
+            branchIndex: nil,
             startAngle: -.pi / 2,
             endAngle: 1.5 * .pi,
             into: &result
@@ -845,6 +1216,7 @@ private struct SunburstChartView: View {
     private func buildArcs(
         parent: DiskNode,
         depth: Int,
+        branchIndex: Int?,
         startAngle: Double,
         endAngle: Double,
         into output: inout [SunburstArc]
@@ -856,23 +1228,41 @@ private struct SunburstChartView: View {
         var cursor = startAngle
         let total = Double(parent.sizeBytes)
 
-        for child in parent.children where child.sizeBytes > 0 {
+        for (idx, child) in parent.children.enumerated() where child.sizeBytes > 0 {
             let childSpan = span * (Double(child.sizeBytes) / total)
             if childSpan < minArcRadians { continue }
             let childEnd = cursor + childSpan
+            let resolvedBranch = branchIndex ?? idx
             output.append(
                 SunburstArc(
                     id: child.id,
                     node: child,
                     depth: depth,
+                    branchIndex: resolvedBranch,
                     startAngle: cursor,
                     endAngle: childEnd
                 )
             )
             if child.isDirectory && !child.isAggregatedGroup && depth < maxDepth {
-                buildArcs(parent: child, depth: depth + 1, startAngle: cursor, endAngle: childEnd, into: &output)
+                buildArcs(
+                    parent: child,
+                    depth: depth + 1,
+                    branchIndex: resolvedBranch,
+                    startAngle: cursor,
+                    endAngle: childEnd,
+                    into: &output
+                )
             }
             cursor = childEnd
+        }
+    }
+
+    private func color(for arc: SunburstArc) -> Color {
+        switch colorScheme {
+        case .byCategory:
+            return arc.node.category.color
+        case .byFolder:
+            return DiskFolderPalette.color(forBranchIndex: arc.branchIndex)
         }
     }
 
@@ -910,9 +1300,9 @@ private struct SunburstChartView: View {
                         path.closeSubpath()
 
                         let isHovered = hoveredNodeID == arc.node.id
-                        let depthFade = 1.0 - Double(arc.depth - 1) * 0.14
-                        let opacity = isHovered ? 0.98 : max(0.45, depthFade * (arc.node.isAggregatedGroup ? 0.55 : 0.85))
-                        context.fill(path, with: .color(arc.node.category.color.opacity(opacity)))
+                        let depthFade = 1.0 - Double(arc.depth - 1) * 0.13
+                        let opacity = isHovered ? 0.98 : max(0.48, depthFade * (arc.node.isAggregatedGroup ? 0.55 : 0.88))
+                        context.fill(path, with: .color(color(for: arc).opacity(opacity)))
                         context.stroke(
                             path,
                             with: .color(isHovered ? Color.white : Color.black.opacity(0.28)),
@@ -953,13 +1343,14 @@ private struct SunburstChartView: View {
 
                 // Center hub
                 let activeNode = hoveredArc?.node ?? focusNode
+                let activeColor = hoveredArc.map { color(for: $0) } ?? focusNode.category.color
                 let pct: Double = focusNode.sizeBytes > 0
                     ? min(100, (Double(activeNode.sizeBytes) / Double(focusNode.sizeBytes)) * 100)
                     : 0
 
                 VStack(spacing: 3) {
                     Circle()
-                        .fill(activeNode.category.color)
+                        .fill(activeColor)
                         .frame(width: 8, height: 8)
                     Text(activeNode.name)
                         .font(.callout.weight(.semibold))
@@ -1009,63 +1400,230 @@ private struct SunburstChartView: View {
     }
 }
 
+// MARK: - Recursive Cushion-Shaded Colorful Treemap
+
+private struct RenderedTreemapCell {
+    let node: DiskNode
+    let rect: CGRect
+    let depth: Int
+    let branchIndex: Int
+    let isContainerHeader: Bool
+}
+
 private struct TreemapChartView: View {
     let focusNode: DiskNode
+    let colorScheme: DiskColorScheme
     @Binding var hoveredNodeID: String?
     let onSelectNode: (DiskNode) -> Void
+
+    private let maxDepth = 4
+    private let headerHeight: CGFloat = 17
+
+    private func buildCells(in bounds: CGRect) -> (containers: [RenderedTreemapCell], leaves: [RenderedTreemapCell]) {
+        var containers: [RenderedTreemapCell] = []
+        var leaves: [RenderedTreemapCell] = []
+
+        let topTiles = SquarifiedTreemap.layout(nodes: focusNode.children, in: bounds)
+        for (idx, tile) in topTiles.enumerated() {
+            let inset = tile.rect.insetBy(dx: 1.5, dy: 1.5)
+            guard inset.width > 2, inset.height > 2 else { continue }
+
+            if tile.node.isDirectory && !tile.node.children.isEmpty && inset.width > 56 && inset.height > 44 {
+                containers.append(
+                    RenderedTreemapCell(
+                        node: tile.node,
+                        rect: inset,
+                        depth: 1,
+                        branchIndex: idx,
+                        isContainerHeader: true
+                    )
+                )
+                let bodyRect = CGRect(
+                    x: inset.minX + 2,
+                    y: inset.minY + headerHeight,
+                    width: max(0, inset.width - 4),
+                    height: max(0, inset.height - headerHeight - 2)
+                )
+                layoutNested(
+                    children: tile.node.children,
+                    in: bodyRect,
+                    depth: 2,
+                    branchIndex: idx,
+                    into: &leaves
+                )
+            } else {
+                leaves.append(
+                    RenderedTreemapCell(
+                        node: tile.node,
+                        rect: inset,
+                        depth: 1,
+                        branchIndex: idx,
+                        isContainerHeader: false
+                    )
+                )
+            }
+        }
+        return (containers, leaves)
+    }
+
+    private func layoutNested(
+        children: [DiskNode],
+        in rect: CGRect,
+        depth: Int,
+        branchIndex: Int,
+        into leaves: inout [RenderedTreemapCell]
+    ) {
+        guard rect.width > 4, rect.height > 4 else { return }
+        let tiles = SquarifiedTreemap.layout(nodes: children, in: rect)
+        for tile in tiles {
+            let inset = tile.rect.insetBy(dx: 0.75, dy: 0.75)
+            guard inset.width > 2.5, inset.height > 2.5 else { continue }
+
+            if depth < maxDepth && tile.node.isDirectory && !tile.node.children.isEmpty && inset.width > 24 && inset.height > 20 {
+                layoutNested(
+                    children: tile.node.children,
+                    in: inset,
+                    depth: depth + 1,
+                    branchIndex: branchIndex,
+                    into: &leaves
+                )
+            } else {
+                leaves.append(
+                    RenderedTreemapCell(
+                        node: tile.node,
+                        rect: inset,
+                        depth: depth,
+                        branchIndex: branchIndex,
+                        isContainerHeader: false
+                    )
+                )
+            }
+        }
+    }
+
+    private func baseColor(for cell: RenderedTreemapCell) -> Color {
+        switch colorScheme {
+        case .byCategory:
+            return cell.node.category.color
+        case .byFolder:
+            return DiskFolderPalette.color(forBranchIndex: cell.branchIndex)
+        }
+    }
+
+    private func drawCushionTile(
+        context: inout GraphicsContext,
+        rect: CGRect,
+        baseColor: Color,
+        depth: Int,
+        isHovered: Bool,
+        isAggregated: Bool
+    ) {
+        let radius = min(4.0, rect.width / 5, rect.height / 5)
+        let path = Path(roundedRect: rect, cornerRadius: radius)
+        let depthOpacity = isHovered ? 0.98 : max(0.58, (1.0 - Double(depth - 1) * 0.08) * (isAggregated ? 0.58 : 0.90))
+
+        // Base vibrant color fill
+        context.fill(path, with: .color(baseColor.opacity(depthOpacity)))
+
+        // GrandPerspective-inspired diagonal 3D cushion gradient (specular top-left -> shadow bottom-right)
+        let cushion = Gradient(stops: [
+            .init(color: .white.opacity(isHovered ? 0.36 : 0.24), location: 0.0),
+            .init(color: .white.opacity(0.03), location: 0.35),
+            .init(color: .black.opacity(0.04), location: 0.62),
+            .init(color: .black.opacity(isHovered ? 0.24 : 0.36), location: 1.0),
+        ])
+        context.fill(
+            path,
+            with: .linearGradient(
+                cushion,
+                startPoint: CGPoint(x: rect.minX, y: rect.minY),
+                endPoint: CGPoint(x: rect.maxX, y: rect.maxY)
+            )
+        )
+
+        context.stroke(
+            path,
+            with: .color(isHovered ? .white : .black.opacity(0.45)),
+            lineWidth: isHovered ? 2.0 : 0.75
+        )
+    }
 
     var body: some View {
         GeometryReader { geo in
             let bounds = CGRect(origin: .zero, size: geo.size)
-            let tiles = SquarifiedTreemap.layout(nodes: focusNode.children, in: bounds)
+            let layout = buildCells(in: bounds)
 
-            ZStack(alignment: .topLeading) {
-                Canvas { context, _ in
-                    for tile in tiles {
-                        let inset = tile.rect.insetBy(dx: 1.5, dy: 1.5)
-                        guard inset.width > 1, inset.height > 1 else { continue }
-                        let path = Path(roundedRect: inset, cornerRadius: min(5, inset.width / 4, inset.height / 4))
-                        let isHovered = hoveredNodeID == tile.node.id
+            Canvas { context, _ in
+                // 1. Draw top-level directory frames & headers
+                for container in layout.containers {
+                    let framePath = Path(roundedRect: container.rect, cornerRadius: 6)
+                    let isHovered = hoveredNodeID == container.node.id
+                    let accent = baseColor(for: container)
 
-                        context.fill(
-                            path,
-                            with: .color(tile.node.category.color.opacity(isHovered ? 0.96 : (tile.node.isAggregatedGroup ? 0.45 : 0.78)))
+                    context.fill(framePath, with: .color(Color(white: 0.11)))
+                    context.fill(framePath, with: .color(accent.opacity(isHovered ? 0.24 : 0.12)))
+
+                    // Header strip clipped safely via drawLayer (never mutates main context clip!)
+                    let headerRect = CGRect(
+                        x: container.rect.minX,
+                        y: container.rect.minY,
+                        width: container.rect.width,
+                        height: headerHeight
+                    )
+                    context.drawLayer { layer in
+                        layer.clip(to: Path(roundedRect: headerRect, cornerRadius: 4))
+                        let labelText = "\(container.node.name) · \(Formatting.byteString(container.node.sizeBytes))"
+                        let title = Text(labelText)
+                            .font(.system(size: 10, weight: .semibold))
+                            .foregroundColor(.white.opacity(0.92))
+                        layer.draw(
+                            layer.resolve(title),
+                            at: CGPoint(x: headerRect.minX + 6, y: headerRect.midY),
+                            anchor: .leading
                         )
+                    }
 
-                        // Subtle nested child partition lines inside large directory tiles
-                        if tile.node.isDirectory && !tile.node.children.isEmpty && inset.width > 72 && inset.height > 48 {
-                            let subTiles = SquarifiedTreemap.layout(
-                                nodes: Array(tile.node.children.prefix(12)),
-                                in: inset.insetBy(dx: 2, dy: 2)
-                            )
-                            for sub in subTiles {
-                                let subRect = sub.rect.insetBy(dx: 0.75, dy: 0.75)
-                                guard subRect.width > 4, subRect.height > 4 else { continue }
-                                let subPath = Path(roundedRect: subRect, cornerRadius: 2)
-                                context.stroke(subPath, with: .color(.white.opacity(0.16)), lineWidth: 0.6)
-                            }
-                        }
+                    context.stroke(
+                        framePath,
+                        with: .color(isHovered ? .white : accent.opacity(0.55)),
+                        lineWidth: isHovered ? 2.0 : 1.0
+                    )
+                }
 
-                        context.stroke(
-                            path,
-                            with: .color(isHovered ? .white : .black.opacity(0.28)),
-                            lineWidth: isHovered ? 2.0 : 0.8
-                        )
+                // 2. Draw all cushion-shaded leaf & nested tiles
+                for cell in layout.leaves {
+                    let isHovered = hoveredNodeID == cell.node.id
+                    let color = baseColor(for: cell)
+                    drawCushionTile(
+                        context: &context,
+                        rect: cell.rect,
+                        baseColor: color,
+                        depth: cell.depth,
+                        isHovered: isHovered,
+                        isAggregated: cell.node.isAggregatedGroup
+                    )
 
-                        if inset.width > 64 && inset.height > 34 {
-                            let title = Text(tile.node.name)
-                                .font(.caption.weight(.semibold))
+                    if cell.rect.width > 58 && cell.rect.height > 28 {
+                        let clipPath = Path(roundedRect: cell.rect.insetBy(dx: 2, dy: 2), cornerRadius: 3)
+                        context.drawLayer { layer in
+                            layer.clip(to: clipPath)
+                            let title = Text(cell.node.name)
+                                .font(.system(size: cell.depth == 1 ? 11 : 10, weight: .semibold))
                                 .foregroundColor(.white)
-                            let sizeLabel = Text(Formatting.byteString(tile.node.sizeBytes))
-                                .font(.caption2.monospacedDigit())
-                                .foregroundColor(.white.opacity(0.88))
-
-                            let resolvedTitle = context.resolve(title)
-                            let resolvedSize = context.resolve(sizeLabel)
-                            context.clipToLayer { layer in
-                                layer.clip(to: path)
-                                layer.draw(resolvedTitle, at: CGPoint(x: inset.minX + 7, y: inset.minY + 6), anchor: .topLeading)
-                                layer.draw(resolvedSize, at: CGPoint(x: inset.minX + 7, y: inset.minY + 21), anchor: .topLeading)
+                            layer.draw(
+                                layer.resolve(title),
+                                at: CGPoint(x: cell.rect.minX + 5, y: cell.rect.minY + 4),
+                                anchor: .topLeading
+                            )
+                            if cell.rect.height > 34 {
+                                let sizeLabel = Text(Formatting.byteString(cell.node.sizeBytes))
+                                    .font(.system(size: 9.5, weight: .medium).monospacedDigit())
+                                    .foregroundColor(.white.opacity(0.88))
+                                layer.draw(
+                                    layer.resolve(sizeLabel),
+                                    at: CGPoint(x: cell.rect.minX + 5, y: cell.rect.minY + 18),
+                                    anchor: .topLeading
+                                )
                             }
                         }
                     }
@@ -1074,16 +1632,46 @@ private struct TreemapChartView: View {
             .onContinuousHover { phase in
                 switch phase {
                 case let .active(location):
-                    hoveredNodeID = tiles.first { $0.rect.contains(location) }?.node.id
+                    hoveredNodeID = hitTest(at: location, layout: layout)?.node.id
                 case .ended:
                     hoveredNodeID = nil
                 }
             }
             .onTapGesture { location in
-                if let hit = tiles.first(where: { $0.rect.contains(location) }) {
-                    onSelectNode(hit.node)
+                if let hit = hitTest(at: location, layout: layout) {
+                    if hit.node.isDirectory && !hit.node.isAggregatedGroup {
+                        onSelectNode(hit.node)
+                    } else if let container = layout.containers.first(where: { $0.rect.contains(location) }) {
+                        // Clicking a nested leaf inside a top-level folder drills into that folder
+                        onSelectNode(container.node)
+                    } else {
+                        onSelectNode(hit.node)
+                    }
                 }
             }
         }
+    }
+
+    private func hitTest(
+        at point: CGPoint,
+        layout: (containers: [RenderedTreemapCell], leaves: [RenderedTreemapCell])
+    ) -> RenderedTreemapCell? {
+        // Check header strip first so clicking/hovering a container header always targets that folder
+        for container in layout.containers {
+            let headerRect = CGRect(
+                x: container.rect.minX,
+                y: container.rect.minY,
+                width: container.rect.width,
+                height: headerHeight
+            )
+            if headerRect.contains(point) {
+                return container
+            }
+        }
+        // Check deepest leaf/nested tiles
+        if let leaf = layout.leaves.first(where: { $0.rect.contains(point) }) {
+            return leaf
+        }
+        return layout.containers.first(where: { $0.rect.contains(point) })
     }
 }

@@ -43,6 +43,13 @@ enum DiskVisualizerMode: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum DiskColorScheme: String, CaseIterable, Identifiable {
+    case byCategory = "By File Type"
+    case byFolder = "By Folder"
+
+    var id: String { rawValue }
+}
+
 enum AppFilter: String, CaseIterable, Identifiable {
     case all = "All"
     case universal = "Universal"
@@ -229,7 +236,11 @@ final class AppViewModel {
     var diskScanResult: DiskScanResult?
     var diskFocusPath: String?
     var diskVisualizerMode: DiskVisualizerMode = .sunburst
+    var diskColorScheme: DiskColorScheme = .byCategory
     var diskHoveredNodeID: String?
+    var selectedLargestFileID: String?
+    var largestFilesCategoryFilter: DiskFileCategory?
+    var largestFilesSearchText = ""
     var selectedDiskItems: [String: Int64] = [:]
     var isScanningDiskSpace = false
     var diskScanProgress: DiskScanProgress?
@@ -270,6 +281,9 @@ final class AppViewModel {
         isScanningDiskSpace = true
         diskScanProgress = DiskScanProgress(scannedFiles: 0, scannedDirectories: 0, scannedBytes: 0, currentPath: target.path)
         diskHoveredNodeID = nil
+        selectedLargestFileID = nil
+        largestFilesCategoryFilter = nil
+        largestFilesSearchText = ""
         selectedDiskItems.removeAll()
         diskFocusPath = nil
 
@@ -286,6 +300,7 @@ final class AppViewModel {
                 guard !Task.isCancelled, let self else { return }
                 self.diskScanResult = result
                 self.diskFocusPath = result.root.path
+                self.selectedLargestFileID = result.largestFiles.first?.id
                 self.isScanningDiskSpace = false
                 self.diskScanProgress = nil
                 self.setStatus(
@@ -332,7 +347,25 @@ final class AppViewModel {
     }
 
     func isDiskPathSelectable(_ path: String, isAggregated: Bool = false) -> Bool {
-        !isAggregated && PathSafetyPolicy.isValidForRemoval(path: path)
+        !isAggregated && PathSafetyPolicy.isValidForRemoval(path: path, allowUserContentDescendants: true)
+    }
+
+    func locateInChart(filePath: String, mode: DiskVisualizerMode) {
+        guard let root = diskScanResult?.root else { return }
+        var candidate = URL(fileURLWithPath: filePath).deletingLastPathComponent().path
+        var foundPath = root.path
+        while candidate.count >= root.path.count {
+            if let match = root.node(atPath: candidate), match.isDirectory {
+                foundPath = match.path
+                break
+            }
+            let parent = URL(fileURLWithPath: candidate).deletingLastPathComponent().path
+            if parent == candidate { break }
+            candidate = parent
+        }
+        diskFocusPath = foundPath
+        diskHoveredNodeID = root.node(atPath: filePath)?.id
+        diskVisualizerMode = mode
     }
 
     func isDiskPathSelectedOrCovered(_ path: String) -> Bool {
@@ -371,7 +404,11 @@ final class AppViewModel {
         let sortedPaths = selectedDiskItems.keys.sorted()
         guard !sortedPaths.isEmpty else { return }
         let urls = sortedPaths.map { URL(fileURLWithPath: $0) }
-        let result = await TrashAndUndoEngine.trash(urls: urls, label: "disk-space")
+        let result = await TrashAndUndoEngine.trash(
+            urls: urls,
+            label: "disk-space",
+            allowUserContentDescendants: true
+        )
         reloadUndoLedger()
 
         if let batch = result.batch {
@@ -406,8 +443,12 @@ final class AppViewModel {
                     volume: updatedVolume,
                     elapsedSeconds: existing.elapsedSeconds,
                     totalFiles: updatedRoot.fileCount,
-                    totalDirectories: existing.totalDirectories
+                    totalDirectories: existing.totalDirectories,
+                    categoryTotals: existing.categoryTotals
                 )
+                if let selID = selectedLargestFileID, !updatedLargest.contains(where: { $0.id == selID }) {
+                    selectedLargestFileID = updatedLargest.first?.id
+                }
                 if let focus = diskFocusPath, updatedRoot.node(atPath: focus) == nil {
                     var candidate = URL(fileURLWithPath: focus).deletingLastPathComponent().path
                     while candidate.count >= updatedRoot.path.count {

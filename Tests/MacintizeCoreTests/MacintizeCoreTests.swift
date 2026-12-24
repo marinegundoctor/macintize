@@ -542,6 +542,54 @@ struct DiskSpaceScannerTests {
             #expect(tile.rect.maxX <= bounds.maxX + 0.01 && tile.rect.maxY <= bounds.maxY + 0.01)
         }
     }
+
+    @Test("Scanner accumulates categoryTotals and classifies .cache and .aea")
+    func categoryTotalsAndNewExtensions() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-cats-\(UUID().uuidString)")
+        let cacheDir = root.appendingPathComponent(".cache/huggingface")
+        try fm.createDirectory(at: cacheDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try Data(repeating: 0xAA, count: 48 * 1024).write(to: cacheDir.appendingPathComponent("blob_abc"))
+        try Data(repeating: 0xBB, count: 32 * 1024).write(to: root.appendingPathComponent("restore.dmg.aea"))
+
+        let result = try await DiskSpaceScanner.scan(rootURL: root)
+        #expect((result.categoryTotals[.cachesLogs] ?? 0) >= 48 * 1024)
+        #expect((result.categoryTotals[.archives] ?? 0) >= 32 * 1024)
+    }
+
+    @Test("PathSafetyPolicy allowUserContentDescendants permits Downloads files but blocks roots and .ssh")
+    func userContentDescendantsSafety() throws {
+        let fakeHome = URL(fileURLWithPath: "/Users/testuser")
+        // Default automated cleaner mode still blocks files inside Downloads
+        #expect(!PathSafetyPolicy.isValidForRemoval(
+            path: "/Users/testuser/Downloads/big.iso",
+            homeDirectory: fakeHome
+        ))
+        // Explicit Disk Visualizer mode allows files inside Downloads...
+        #expect(PathSafetyPolicy.isValidForRemoval(
+            path: "/Users/testuser/Downloads/big.iso",
+            allowUserContentDescendants: true,
+            homeDirectory: fakeHome
+        ))
+        // ...but STILL blocks ~/Downloads itself and strictly protected credential trees!
+        #expect(!PathSafetyPolicy.isValidForRemoval(
+            path: "/Users/testuser/Downloads",
+            allowUserContentDescendants: true,
+            homeDirectory: fakeHome
+        ))
+        #expect(!PathSafetyPolicy.isValidForRemoval(
+            path: "/Users/testuser/.ssh/id_ed25519",
+            allowUserContentDescendants: true,
+            homeDirectory: fakeHome
+        ))
+        #expect(!PathSafetyPolicy.isValidForRemoval(
+            path: "/Users/testuser/Library/Keychains/login.keychain-db",
+            allowUserContentDescendants: true,
+            homeDirectory: fakeHome
+        ))
+    }
 }
 
 private extension Data {

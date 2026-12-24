@@ -91,24 +91,27 @@ public enum PathSafetyPolicy {
         "/usr/local/bin/"
     ]
 
-    private static let protectedHomeSubdirectories: [String] = [
+    private static let strictlyProtectedHomeSubdirectories: [String] = [
         ".ssh",
         ".gnupg",
         ".aws",
         ".kube",
-        "Desktop",
-        "Documents",
-        "Downloads",
-        "Movies",
-        "Music",
-        "Pictures",
-        "Public",
         "Library/Keychains",
         "Library/Mail",
         "Library/Messages",
         "Library/Photos",
         "Library/Calendars",
         "Library/Contacts"
+    ]
+
+    private static let userContentHomeSubdirectories: [String] = [
+        "Desktop",
+        "Documents",
+        "Downloads",
+        "Movies",
+        "Music",
+        "Pictures",
+        "Public"
     ]
 
     private static let exactProtectedHomeSubdirectories: Set<String> = [
@@ -136,6 +139,7 @@ public enum PathSafetyPolicy {
     public static func validateForRemoval(
         path: String,
         allowSymlinkToProtectedTarget: Bool = false,
+        allowUserContentDescendants: Bool = false,
         homeDirectory: URL = SystemPaths.homeDirectory
     ) throws -> URL {
         let trimmed = path.trimmingCharacters(in: .whitespacesAndNewlines)
@@ -149,7 +153,7 @@ public enum PathSafetyPolicy {
         let normalized = normalizePath(trimmed)
         let home = normalizePath(homeDirectory.path)
 
-        try checkBlockedRules(path: normalized, home: home)
+        try checkBlockedRules(path: normalized, home: home, allowUserContentDescendants: allowUserContentDescendants)
 
         // Inspect with lstat so symlinks are not blindly followed.
         var statBuf = stat()
@@ -169,14 +173,14 @@ public enum PathSafetyPolicy {
         let fileName = nsPath.lastPathComponent
         if let parentReal = realPathIfExists(parentRaw) {
             let canonicalViaParent = normalizePath((parentReal as NSString).appendingPathComponent(fileName))
-            try checkBlockedRules(path: canonicalViaParent, home: home)
+            try checkBlockedRules(path: canonicalViaParent, home: home, allowUserContentDescendants: allowUserContentDescendants)
         }
 
         // If the item is a symlink, verify its resolved target isn't a protected location unless explicitly allowed.
         if isSymlink && !allowSymlinkToProtectedTarget {
             if let resolvedTarget = realPathIfExists(normalized) {
                 do {
-                    try checkBlockedRules(path: normalizePath(resolvedTarget), home: home)
+                    try checkBlockedRules(path: normalizePath(resolvedTarget), home: home, allowUserContentDescendants: allowUserContentDescendants)
                 } catch {
                     throw PathSafetyViolation.symlinkEscape(path: normalized, target: resolvedTarget)
                 }
@@ -219,16 +223,18 @@ public enum PathSafetyPolicy {
     public static func isValidForRemoval(
         path: String,
         allowSymlinkToProtectedTarget: Bool = false,
+        allowUserContentDescendants: Bool = false,
         homeDirectory: URL = SystemPaths.homeDirectory
     ) -> Bool {
         (try? validateForRemoval(
             path: path,
             allowSymlinkToProtectedTarget: allowSymlinkToProtectedTarget,
+            allowUserContentDescendants: allowUserContentDescendants,
             homeDirectory: homeDirectory
         )) != nil
     }
 
-    private static func checkBlockedRules(path: String, home: String) throws {
+    private static func checkBlockedRules(path: String, home: String, allowUserContentDescendants: Bool = false) throws {
         if exactBlockedPaths.contains(path) || path == home {
             throw PathSafetyViolation.rootOrSystemPath(path)
         }
@@ -254,10 +260,20 @@ public enum PathSafetyPolicy {
             }
         }
 
-        // Check protected personal user data trees (exact and descendants)
-        for rel in protectedHomeSubdirectories {
+        // Check strictly protected credential / database trees (always blocked: exact and descendants)
+        for rel in strictlyProtectedHomeSubdirectories {
             let full = home + "/" + rel
             if path == full || path.hasPrefix(full + "/") {
+                throw PathSafetyViolation.userProtectedData(path)
+            }
+        }
+
+        // Check user content roots (Desktop, Downloads, Documents, etc.):
+        // Always block the top-level directory itself; block descendants for automated cleaners,
+        // while allowing explicit user-selected items inside them when `allowUserContentDescendants` is true.
+        for rel in userContentHomeSubdirectories {
+            let full = home + "/" + rel
+            if path == full || (!allowUserContentDescendants && path.hasPrefix(full + "/")) {
                 throw PathSafetyViolation.userProtectedData(path)
             }
         }

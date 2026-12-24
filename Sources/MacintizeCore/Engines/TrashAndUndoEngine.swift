@@ -48,7 +48,8 @@ public enum TrashAndUndoEngine {
         trashRoot: URL = SystemPaths.userTrashDirectory,
         ledgerURL: URL = SystemPaths.undoLedgerURL,
         homeDirectory: URL = SystemPaths.homeDirectory,
-        allowElevation: Bool = true
+        allowElevation: Bool = true,
+        allowUserContentDescendants: Bool = false
     ) async -> TrashExecutionResult {
         let fm = FileManager.default
         let timestamp = Formatting.timestampForFolder()
@@ -77,6 +78,7 @@ public enum TrashAndUndoEngine {
                 let valid = try PathSafetyPolicy.validateForRemoval(
                     path: url.path,
                     allowSymlinkToProtectedTarget: false,
+                    allowUserContentDescendants: allowUserContentDescendants,
                     homeDirectory: homeDirectory
                 )
                 guard fm.fileExists(atPath: valid.path) else {

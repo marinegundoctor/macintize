@@ -18,7 +18,8 @@ public enum DiskFileCategory: String, Codable, CaseIterable, Sendable {
     private static let developerExtensions: Set<String> = [
         "xcarchive", "xcodeproj", "xcworkspace", "framework", "bundle",
         "dylib", "so", "a", "o", "swift", "c", "cpp", "h", "m",
-        "rs", "go", "py", "js", "ts", "tsx", "jsx", "java", "kt", "rb"
+        "rs", "go", "py", "js", "ts", "tsx", "jsx", "java", "kt", "rb",
+        "safetensors", "gguf", "mlmodel", "onnx", "pt"
     ]
 
     private static let videoAudioExtensions: Set<String> = [
@@ -33,8 +34,9 @@ public enum DiskFileCategory: String, Codable, CaseIterable, Sendable {
     ]
 
     private static let archiveExtensions: Set<String> = [
-        "zip", "tar", "gz", "tgz", "bz2", "xz", "zst", "7z", "rar",
-        "iso", "ipsw", "utm", "vmdk", "qcow2", "sparseimage", "sparsebundle", "asif"
+        "zip", "tar", "gz", "tgz", "txz", "bz2", "xz", "zst", "7z", "rar",
+        "iso", "ipsw", "utm", "vmdk", "qcow2", "sparseimage", "sparsebundle", "asif",
+        "aea", "img"
     ]
 
     private static let documentExtensions: Set<String> = [
@@ -47,9 +49,17 @@ public enum DiskFileCategory: String, Codable, CaseIterable, Sendable {
         "tmp", "log", "diag", "ips", "crash"
     ]
 
+    private static func fastLowercasedExtension(of name: String) -> String {
+        guard let dot = name.lastIndex(of: "."), dot != name.startIndex else {
+            return ""
+        }
+        let next = name.index(after: dot)
+        guard next < name.endIndex else { return "" }
+        return name[next...].lowercased()
+    }
+
     public static func classify(name: String, path: String, isDirectory: Bool, isPackage: Bool) -> DiskFileCategory {
-        let lowerName = name.lowercased()
-        let ext = (lowerName as NSString).pathExtension
+        let ext = fastLowercasedExtension(of: name)
 
         if isPackage {
             switch ext {
@@ -79,7 +89,7 @@ public enum DiskFileCategory: String, Codable, CaseIterable, Sendable {
             case "Documents":
                 return .documents
             default:
-                if path.contains("/Caches/") || path.contains("/Logs/") {
+                if path.contains("/Caches/") || path.contains("/Logs/") || path.contains("/.cache/") {
                     return .cachesLogs
                 }
                 return .other
@@ -107,7 +117,7 @@ public enum DiskFileCategory: String, Codable, CaseIterable, Sendable {
         if cacheLogExtensions.contains(ext) {
             return .cachesLogs
         }
-        if path.contains("/Caches/") || path.contains("/Logs/") {
+        if path.contains("/Caches/") || path.contains("/Logs/") || path.contains("/.cache/") {
             return .cachesLogs
         }
         return .other
@@ -295,6 +305,7 @@ public struct DiskScanResult: Codable, Sendable, Equatable {
     public let elapsedSeconds: Double
     public let totalFiles: Int
     public let totalDirectories: Int
+    public let categoryTotals: [DiskFileCategory: Int64]
 
     public init(
         root: DiskNode,
@@ -302,7 +313,8 @@ public struct DiskScanResult: Codable, Sendable, Equatable {
         volume: DiskVolumeCapacity,
         elapsedSeconds: Double,
         totalFiles: Int,
-        totalDirectories: Int
+        totalDirectories: Int,
+        categoryTotals: [DiskFileCategory: Int64] = [:]
     ) {
         self.root = root
         self.largestFiles = largestFiles
@@ -310,6 +322,7 @@ public struct DiskScanResult: Codable, Sendable, Equatable {
         self.elapsedSeconds = elapsedSeconds
         self.totalFiles = totalFiles
         self.totalDirectories = totalDirectories
+        self.categoryTotals = categoryTotals
     }
 }
 
