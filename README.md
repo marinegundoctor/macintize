@@ -11,7 +11,7 @@ A fast, open-source macOS app cleaner, uninstaller, and system maintenance utili
 Created as a modern, actively maintained alternative to older cleaners (like Pearcleaner and AppCleaner), **macintize** focuses on speed, safety, and auditability using **100% original code, no third-party dependencies, and no Apple private frameworks**. MIT license.
 
 <p align="center">
-  <img src="docs/images/universal-thinner.png" alt="macintize Universal Binary Thinner showing dry-run multi-select batch savings" width="880">
+  <img src="docs/images/disk-sunburst.png" alt="macintize Disk Space Visualizer Sunburst scanning 2.1M+ files in under 20 seconds" width="880">
 </p>
 
 ## Install
@@ -59,11 +59,20 @@ Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will 
 
 ## Screenshots
 
-| Developer & Build Caches | Homebrew Packages & Casks |
+| Cushion-Shaded Treemap | Top 50 Largest Files & File Inspector |
 | :---: | :---: |
-| ![Developer Caches](docs/images/developer-caches.png) | ![Homebrew Manager](docs/images/homebrew-manager.png) |
-| **Safe Trash & Undo History** | **Interactive Guided Tour** |
-| ![Undo History](docs/images/undo-history.png) | ![Guided Tour](docs/images/guided-tour.png) |
+| ![Disk Space Treemap](docs/images/disk-treemap.png) | ![Top 50 Files and File Inspector](docs/images/disk-largest-files.png) |
+| **Universal Binary Thinner (Batch Dry-Run)** | **Developer & Build Caches** |
+| ![Universal Thinner](docs/images/universal-thinner.png) | ![Developer Caches](docs/images/developer-caches.png) |
+| **Homebrew Packages & Casks** | **Safe Trash & Undo History** |
+| ![Homebrew Manager](docs/images/homebrew-manager.png) | ![Undo History](docs/images/undo-history.png) |
+
+<details>
+<summary>Interactive Guided Tour</summary>
+
+![Guided Tour](docs/images/guided-tour.png)
+
+</details>
 
 ## Security Architecture
 
