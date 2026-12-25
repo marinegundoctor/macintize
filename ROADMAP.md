@@ -24,7 +24,8 @@ Have an idea for what should come next? Open a [GitHub Issue](https://github.com
 - [x] Repeatable release packaging script (`Scripts/release.sh`) using modern `diskutil image create from` (replacing deprecated `hdiutil create`), strict signature verification, ZIP/DMG packaging, `SHA256SUMS.txt`, and Homebrew cask metadata output
 - [x] Hardened privilege boundary (`XPC` fail-closed on ad-hoc, autostart restore protection, inline Base64 / SHA-256 runner payloads, caller UID/GID validation, symlink hardening)
 - [x] Automatic Team ID derivation from Apple-anchored code signature (`SecCodeCopySelf`)
-- [x] Universal Binary Thinner dry-run multi-select batch workflow with confirmation summary
+- [x] Universal Binary Thinner dry-run multi-select batch workflow with confirmation summary and **single-prompt batched elevation** for protected apps
+- [x] **Opt-in In-App Update Notifier** (GitHub Releases API, opt-in during setup & Settings, manual **Check for Updates…** in app menu, zero telemetry)
 - [x] Orphaned Files **Select All** / **Select None** controls
 - [x] **Summary** Home/Landing dashboard (`⌘1`) with local savings history and sidebar daily-savings readout
 - [x] **Graphical Disk Space Visualizer (`⌘3`)** with concurrent POSIX scanning, hardlink deduplication, interactive **Sunburst** & **Squarified Treemap** charts, **Top 50 Files**, breadcrumb drill-down, Quick Look, Reveal in Finder, CLI (`macintize space`), and full `PathSafetyPolicy` / Undo History / Summary integration

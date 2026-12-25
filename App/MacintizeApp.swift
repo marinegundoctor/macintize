@@ -24,6 +24,13 @@ struct MacintizeApp: App {
         .windowStyle(.automatic)
         .windowToolbarStyle(.unified)
         .commands {
+            CommandGroup(after: .appInfo) {
+                Divider()
+                Button(model.isCheckingForUpdates ? "Checking for Updates…" : "Check for Updates…") {
+                    Task { await model.checkForUpdates(manual: true) }
+                }
+                .disabled(model.isCheckingForUpdates)
+            }
             CommandGroup(after: .newItem) {
                 Button("Refresh Applications") {
                     Task { await model.refreshApps() }

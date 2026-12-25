@@ -91,9 +91,24 @@ struct ContentView: View {
 
                         Spacer()
 
-                        Text("v\(MacintizeConstants.version)")
-                            .font(.caption2)
-                            .foregroundStyle(.tertiary)
+                        if let update = model.availableUpdate {
+                            Button {
+                                model.showUpdateSheet = true
+                            } label: {
+                                Text("v\(update.version) ↑")
+                                    .font(.caption2.weight(.semibold))
+                                    .padding(.horizontal, 6)
+                                    .padding(.vertical, 2)
+                                    .background(Capsule().fill(Color.accentColor.opacity(0.20)))
+                                    .foregroundStyle(Color.accentColor)
+                            }
+                            .buttonStyle(.plain)
+                            .help("New release v\(update.version) is available — click to view details")
+                        } else {
+                            Text("v\(MacintizeConstants.version)")
+                                .font(.caption2)
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                 }
                 .padding(.horizontal, 14)
@@ -187,6 +202,24 @@ struct ContentView: View {
         }
         .sheet(isPresented: $model.showOnboardingWizard) {
             OnboardingWizardView(model: model)
+        }
+        .sheet(isPresented: $model.showUpdateSheet) {
+            if let release = model.availableUpdate {
+                UpdateAvailableSheet(model: model, release: release)
+            }
+        }
+        .alert(
+            "Software Update",
+            isPresented: Binding(
+                get: { model.manualUpdateAlertMessage != nil },
+                set: { if !$0 { model.manualUpdateAlertMessage = nil } }
+            )
+        ) {
+            Button("OK", role: .cancel) {
+                model.manualUpdateAlertMessage = nil
+            }
+        } message: {
+            Text(model.manualUpdateAlertMessage ?? "")
         }
     }
 }

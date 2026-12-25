@@ -177,11 +177,25 @@ final class AppViewModel {
     @ObservationIgnored private let onboardingCompleteKey = "macintize.hasCompletedOnboarding"
     @ObservationIgnored private let pendingTourAfterRestartKey = "macintize.pendingGuidedTourAfterRestart"
     @ObservationIgnored private let guidedTourCompleteKey = "macintize.hasCompletedGuidedTour"
+    @ObservationIgnored private let autoCheckUpdatesKey = "macintize.autoCheckUpdates"
+    @ObservationIgnored private let skippedUpdateVersionKey = "macintize.skippedUpdateVersion"
+    @ObservationIgnored private let lastUpdateCheckKey = "macintize.lastUpdateCheckTimestamp"
 
     var selectedSection: SidebarSection = .statistics
     var statusBanner: StatusBanner?
     var showOnboardingWizard = false
     var activeTourStep: GuidedTourStep? = nil
+
+    // Updates (strictly opt-in for automatic background checks)
+    var autoCheckUpdates: Bool = UserDefaults.standard.bool(forKey: "macintize.autoCheckUpdates")
+    var isCheckingForUpdates = false
+    var availableUpdate: AppReleaseInfo?
+    var showUpdateSheet = false
+    var manualUpdateAlertMessage: String?
+    var lastUpdateCheckDate: Date? = {
+        let ts = UserDefaults.standard.double(forKey: "macintize.lastUpdateCheckTimestamp")
+        return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
+    }()
 
     // Applications
     var apps: [InstalledApp] = []
@@ -208,6 +222,8 @@ final class AppViewModel {
     var isThinning = false
     var isDryRunningAll = false
     var resignAfterThin = false
+    var thinningProgressText: String?
+    var cancelThinningRequested = false
 
     // Dev caches
     var devCaches: [DevCacheItem] = []
@@ -569,6 +585,66 @@ final class AppViewModel {
         } else if !hasCompletedOnboarding {
             showOnboardingWizard = true
         }
+
+        if autoCheckUpdates {
+            Task { await checkForUpdates(manual: false) }
+        }
+    }
+
+    func setAutoCheckUpdates(_ enabled: Bool) {
+        autoCheckUpdates = enabled
+        UserDefaults.standard.set(enabled, forKey: autoCheckUpdatesKey)
+        if enabled {
+            Task { await checkForUpdates(manual: false) }
+        }
+    }
+
+    func checkForUpdates(manual: Bool) async {
+        guard !isCheckingForUpdates else { return }
+
+        let defaults = UserDefaults.standard
+        if !manual {
+            guard autoCheckUpdates else { return }
+            let lastTs = defaults.double(forKey: lastUpdateCheckKey)
+            if lastTs > 0 && Date().timeIntervalSince1970 - lastTs < 86_400 {
+                return
+            }
+        }
+
+        isCheckingForUpdates = true
+        defer { isCheckingForUpdates = false }
+
+        do {
+            let outcome = try await UpdateChecker.fetchLatestRelease()
+            let now = Date()
+            defaults.set(now.timeIntervalSince1970, forKey: lastUpdateCheckKey)
+            lastUpdateCheckDate = now
+
+            switch outcome {
+            case let .updateAvailable(info):
+                availableUpdate = info
+                let skipped = defaults.string(forKey: skippedUpdateVersionKey)
+                if manual || skipped != info.version {
+                    showUpdateSheet = true
+                }
+            case let .upToDate(current, latest):
+                availableUpdate = nil
+                if manual {
+                    manualUpdateAlertMessage = "You're up to date! macintize v\(current) is the latest version (GitHub latest: v\(latest))."
+                }
+            }
+        } catch {
+            if manual {
+                manualUpdateAlertMessage = "Could not check for updates: \(error.localizedDescription)"
+            }
+        }
+    }
+
+    func skipAvailableUpdate() {
+        if let version = availableUpdate?.version {
+            UserDefaults.standard.set(version, forKey: skippedUpdateVersionKey)
+        }
+        showUpdateSheet = false
     }
 
     func openFullDiskAccessSettings() {
@@ -802,12 +878,36 @@ final class AppViewModel {
         )
     }
 
+    func appRequiresElevationForThinning(_ app: InstalledApp) -> Bool {
+        let fm = FileManager.default
+        if !fm.isWritableFile(atPath: app.bundleURL.path) {
+            return true
+        }
+        let macOSDir = app.bundleURL.appendingPathComponent("Contents/MacOS").path
+        if fm.fileExists(atPath: macOSDir) && !fm.isWritableFile(atPath: macOSDir) {
+            return true
+        }
+        return false
+    }
+
+    var selectedProtectedThinnerCount: Int {
+        selectedThinnerApps.filter { appRequiresElevationForThinning($0) }.count
+    }
+
+    func cancelBatchThinning() {
+        cancelThinningRequested = true
+    }
+
     func thinApp(_ app: InstalledApp, refreshAfter: Bool = true) async -> Bool {
         isThinning = true
-        defer { isThinning = false }
+        thinningProgressText = "Thinning \(app.name)…"
+        defer {
+            isThinning = false
+            thinningProgressText = nil
+        }
         let targetArch = MachOThinner.nativeArchitecture()
         let resign = resignAfterThin
-        let needsElevation = !FileManager.default.isWritableFile(atPath: app.bundleURL.path)
+        let needsElevation = appRequiresElevationForThinning(app)
 
         var succeeded = false
         if needsElevation {
@@ -816,11 +916,14 @@ final class AppViewModel {
                     .thinMachOBundle(bundlePath: app.bundleURL.path, targetArch: targetArch.rawValue, resignAdHoc: resign)
                 )
                 succeeded = response.succeeded
+                if let report = response.bundleReports?.first {
+                    thinnerReports[app.id] = report
+                }
                 if response.succeeded && response.bytesSaved > 0 {
                     recordSavings(
                         kind: .binaryThinning,
                         label: app.name,
-                        itemCount: 1,
+                        itemCount: response.bundleReports?.first?.thinnedBinaryCount ?? 1,
                         bytesSaved: Int64(min(response.bytesSaved, UInt64(Int64.max)))
                     )
                 }
@@ -862,22 +965,128 @@ final class AppViewModel {
         return succeeded
     }
 
+    /// Thins all selected Universal apps with AT MOST ONE administrator prompt:
+    /// - User-writable apps thin directly with live progress and instant cancel support.
+    /// - Protected/root-owned apps are batched into a single `.thinMachOBundles` privileged request.
     func thinSelectedApps() async {
         let targets = selectedThinnerApps
         guard !targets.isEmpty else { return }
 
+        isThinning = true
+        cancelThinningRequested = false
+        defer {
+            isThinning = false
+            thinningProgressText = nil
+            cancelThinningRequested = false
+        }
+
+        let targetArch = MachOThinner.nativeArchitecture()
+        let resign = resignAfterThin
+        let userTargets = targets.filter { !appRequiresElevationForThinning($0) }
+        let elevatedTargets = targets.filter { appRequiresElevationForThinning($0) }
+
         var successCount = 0
-        for app in targets {
-            if await thinApp(app, refreshAfter: false) {
-                successCount += 1
+        var totalSaved: UInt64 = 0
+        var wasCancelled = false
+
+        // 1. Thin all user-writable apps first (zero password prompts).
+        for (idx, app) in userTargets.enumerated() {
+            if cancelThinningRequested {
+                wasCancelled = true
+                break
+            }
+            thinningProgressText = "Thinning \(app.name) (\(idx + 1) of \(targets.count))…"
+            do {
+                let report = try await Task.detached(priority: .userInitiated) {
+                    try MachOThinner.thinBundle(at: app.bundleURL, keepArchitecture: targetArch, dryRun: false, resignAdHoc: resign)
+                }.value
+                thinnerReports[app.id] = report
+                if report.thinnedBinaryCount > 0 && report.bytesSaved > 0 {
+                    totalSaved += report.bytesSaved
+                    recordSavings(
+                        kind: .binaryThinning,
+                        label: app.name,
+                        itemCount: report.thinnedBinaryCount,
+                        bytesSaved: Int64(min(report.bytesSaved, UInt64(Int64.max)))
+                    )
+                }
+                if report.failedBinaries.isEmpty {
+                    successCount += 1
+                    selectedThinnerIDs.remove(app.id)
+                }
+            } catch {
+                continue
             }
         }
+
+        // 2. Batch ALL protected/root-owned apps into ONE single privileged request (1 password prompt!).
+        if !cancelThinningRequested && !elevatedTargets.isEmpty {
+            thinningProgressText = "Authorizing once & thinning \(elevatedTargets.count) protected app(s)…"
+            let appsByPath = Dictionary(
+                uniqueKeysWithValues: elevatedTargets.map {
+                    (PathSafetyPolicy.normalizePath($0.bundleURL.resolvingSymlinksInPath().path), $0)
+                }
+            )
+            do {
+                let response = try await PrivilegeBroker.shared.execute(
+                    .thinMachOBundles(
+                        bundlePaths: elevatedTargets.map(\.bundleURL.path),
+                        targetArch: targetArch.rawValue,
+                        resignAdHoc: resign
+                    )
+                )
+                if let reports = response.bundleReports {
+                    for report in reports {
+                        let normalized = PathSafetyPolicy.normalizePath(report.bundlePath)
+                        if let app = appsByPath[normalized] {
+                            thinnerReports[app.id] = report
+                            if report.thinnedBinaryCount > 0 && report.bytesSaved > 0 {
+                                totalSaved += report.bytesSaved
+                                recordSavings(
+                                    kind: .binaryThinning,
+                                    label: app.name,
+                                    itemCount: report.thinnedBinaryCount,
+                                    bytesSaved: Int64(min(report.bytesSaved, UInt64(Int64.max)))
+                                )
+                            }
+                            if report.thinnedBinaryCount > 0 || report.failedBinaries.isEmpty {
+                                successCount += 1
+                                selectedThinnerIDs.remove(app.id)
+                            }
+                        }
+                    }
+                } else if response.succeeded {
+                    totalSaved += response.bytesSaved
+                    successCount += elevatedTargets.count
+                    for app in elevatedTargets {
+                        selectedThinnerIDs.remove(app.id)
+                    }
+                }
+            } catch {
+                wasCancelled = true
+                await refreshApps()
+                setStatus(
+                    "Administrator authorization cancelled after \(successCount) app(s) (\(Formatting.byteString(totalSaved)) saved).",
+                    isError: true,
+                    section: .thinner
+                )
+                return
+            }
+        }
+
         await refreshApps()
-        setStatus(
-            "Batch thinning complete: processed \(successCount) of \(targets.count) app(s).",
-            isError: successCount < targets.count,
-            section: .thinner
-        )
+        if wasCancelled {
+            setStatus(
+                "Batch thinning stopped: processed \(successCount) of \(targets.count) app(s), saved \(Formatting.byteString(totalSaved)).",
+                section: .thinner
+            )
+        } else {
+            setStatus(
+                "Batch thinning complete: processed \(successCount) of \(targets.count) app(s), saved \(Formatting.byteString(totalSaved)).",
+                isError: successCount < targets.count,
+                section: .thinner
+            )
+        }
     }
 
     func unselectAllThinner() {

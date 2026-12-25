@@ -62,6 +62,18 @@ struct OnboardingWizardView: View {
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle("Check for updates automatically (opt-in)", isOn: Binding(
+                            get: { model.autoCheckUpdates },
+                            set: { model.setAutoCheckUpdates($0) }
+                        ))
+                        .font(.callout)
+                        Text("Queries GitHub Releases at most once per day. No telemetry or tracking.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                    .padding(.top, 6)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
@@ -104,6 +116,17 @@ struct OnboardingWizardView: View {
 
                 Toggle("Start Guided Tour after closing", isOn: $startTourAfterClose)
                     .font(.callout)
+
+                VStack(alignment: .leading, spacing: 2) {
+                    Toggle("Check for updates automatically (opt-in)", isOn: Binding(
+                        get: { model.autoCheckUpdates },
+                        set: { model.setAutoCheckUpdates($0) }
+                    ))
+                    .font(.callout)
+                    Text("Queries GitHub Releases at most once per day. No telemetry or tracking.")
+                        .font(.caption2)
+                        .foregroundStyle(.secondary)
+                }
             }
 
             Spacer(minLength: 0)
@@ -158,7 +181,7 @@ struct OnboardingWizardView: View {
             }
         }
         .padding(24)
-        .frame(width: 560, height: 525)
+        .frame(width: 560, height: 565)
         .task {
             await model.refreshDoctor()
         }

@@ -19,6 +19,33 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Updates") {
+                    Toggle("Check for updates automatically", isOn: Binding(
+                        get: { model.autoCheckUpdates },
+                        set: { model.setAutoCheckUpdates($0) }
+                    ))
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Current version: v\(MacintizeConstants.version)")
+                                .font(.caption)
+                            if let last = model.lastUpdateCheckDate {
+                                Text("Last checked \(last.formatted(date: .abbreviated, time: .shortened))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            } else {
+                                Text("Queries GitHub Releases only when opted in or checked manually.")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                        Spacer()
+                        Button(model.isCheckingForUpdates ? "Checking…" : "Check Now") {
+                            Task { await model.checkForUpdates(manual: true) }
+                        }
+                        .disabled(model.isCheckingForUpdates)
+                    }
+                }
+
                 Section("Integrations") {
                     Toggle("Watch Trash for Removed Apps (Sentinel)", isOn: Binding(
                         get: { model.sentinelEnabled },

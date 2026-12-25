@@ -176,12 +176,23 @@ public actor PrivilegeBroker {
 
         let shellCommand = args.joined(separator: " ")
 
-        let appleScript = "do shell script \(Formatting.appleScriptStringLiteral(shellCommand)) with administrator privileges with prompt \(Formatting.appleScriptStringLiteral("macintize needs administrator permission to complete this action."))"
+        let promptText: String
+        let timeout: TimeInterval
+        switch request {
+        case let .thinMachOBundles(paths, _, _):
+            promptText = "macintize needs administrator permission once to thin \(paths.count) protected application(s)."
+            timeout = min(1800, max(180, Double(paths.count) * 45))
+        default:
+            promptText = "macintize needs administrator permission to complete this action."
+            timeout = 180
+        }
+
+        let appleScript = "do shell script \(Formatting.appleScriptStringLiteral(shellCommand)) with administrator privileges with prompt \(Formatting.appleScriptStringLiteral(promptText))"
 
         let result = try await SubprocessRunner.runAsync(
             executable: URL(fileURLWithPath: "/usr/bin/osascript"),
             arguments: ["-e", appleScript],
-            timeoutSeconds: 180
+            timeoutSeconds: timeout
         )
 
         guard result.succeeded else {

@@ -592,6 +592,46 @@ struct DiskSpaceScannerTests {
     }
 }
 
+@Suite("UpdateCheckerAndBatchThinning")
+struct UpdateCheckerAndBatchThinningTests {
+    @Test("Compares semantic versions accurately including v-prefixes and multi-digit segments")
+    func semverComparisons() {
+        #expect(UpdateChecker.isVersion("2.2.0", newerThan: "2.1.0"))
+        #expect(UpdateChecker.isVersion("v2.10.0", newerThan: "2.2.0"))
+        #expect(UpdateChecker.isVersion("3.0.0", newerThan: "2.9.9"))
+        #expect(!UpdateChecker.isVersion("v2.1.0", newerThan: "2.1.0"))
+        #expect(!UpdateChecker.isVersion("2.0.9", newerThan: "2.1.0"))
+        #expect(!UpdateChecker.isVersion("1.9.9", newerThan: "2.0.0"))
+    }
+
+    @Test("Batch privileged thinning validates every bundle safely in a single request")
+    func batchThinValidation() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("macintize-batch-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let invalidApp = dir.appendingPathComponent("Empty.app")
+        try fm.createDirectory(at: invalidApp, withIntermediateDirectories: true)
+
+        let res = PrivilegedActionExecutor.execute(
+            .thinMachOBundles(bundlePaths: [invalidApp.path], targetArch: "arm64", resignAdHoc: false),
+            callerUID: getuid(),
+            callerGID: getgid()
+        )
+        #expect(!res.succeeded)
+        #expect(res.bytesSaved == 0)
+
+        let emptyRes = PrivilegedActionExecutor.execute(
+            .thinMachOBundles(bundlePaths: [], targetArch: "arm64", resignAdHoc: false),
+            callerUID: getuid(),
+            callerGID: getgid()
+        )
+        #expect(emptyRes.succeeded)
+        #expect(emptyRes.bundleReports?.isEmpty == true)
+    }
+}
+
 private extension Data {
     mutating func appendBE(_ value: UInt32) {
         var be = value.bigEndian

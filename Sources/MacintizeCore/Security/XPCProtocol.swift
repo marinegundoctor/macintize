@@ -15,6 +15,7 @@ public enum PrivilegedOperationRequest: Codable, Sendable {
     case trashItems(pairs: [FileMovePair], batchDirectory: String)
     case restoreItems(pairs: [FileMovePair], removeEmptyBatchDirectory: String?)
     case thinMachOBundle(bundlePath: String, targetArch: String, resignAdHoc: Bool)
+    case thinMachOBundles(bundlePaths: [String], targetArch: String, resignAdHoc: Bool)
     case forgetPackageReceipt(packageID: String)
     case installCLISymlink(executablePath: String, symlinkPath: String)
     case removeCLISymlink(symlinkPath: String)
@@ -24,11 +25,18 @@ public struct PrivilegedOperationResponse: Codable, Sendable, Equatable {
     public let succeeded: Bool
     public let message: String
     public let bytesSaved: UInt64
+    public let bundleReports: [ThinningReport]?
 
-    public init(succeeded: Bool, message: String, bytesSaved: UInt64 = 0) {
+    public init(
+        succeeded: Bool,
+        message: String,
+        bytesSaved: UInt64 = 0,
+        bundleReports: [ThinningReport]? = nil
+    ) {
         self.succeeded = succeeded
         self.message = message
         self.bytesSaved = bytesSaved
+        self.bundleReports = bundleReports
     }
 }
 
@@ -57,6 +65,9 @@ public enum PrivilegedActionExecutor {
 
             case let .thinMachOBundle(bundlePath, targetArch, resignAdHoc):
                 return try performThinBundle(bundlePath: bundlePath, targetArch: targetArch, resignAdHoc: resignAdHoc, uid: callerUID)
+
+            case let .thinMachOBundles(bundlePaths, targetArch, resignAdHoc):
+                return try performThinBundles(bundlePaths: bundlePaths, targetArch: targetArch, resignAdHoc: resignAdHoc, uid: callerUID)
 
             case let .forgetPackageReceipt(packageID):
                 return try performForgetReceipt(packageID: packageID)
@@ -257,7 +268,93 @@ public enum PrivilegedActionExecutor {
         return PrivilegedOperationResponse(
             succeeded: report.thinnedBinaryCount > 0 || report.failedBinaries.isEmpty,
             message: "Thinned \(report.thinnedBinaryCount) binary(s), saved \(Formatting.byteString(report.bytesSaved)).",
-            bytesSaved: report.bytesSaved
+            bytesSaved: report.bytesSaved,
+            bundleReports: [report]
+        )
+    }
+
+    private static func performThinBundles(
+        bundlePaths: [String],
+        targetArch: String,
+        resignAdHoc: Bool,
+        uid: uid_t
+    ) throws -> PrivilegedOperationResponse {
+        guard !bundlePaths.isEmpty else {
+            return PrivilegedOperationResponse(succeeded: true, message: "No bundles to thin.", bytesSaved: 0, bundleReports: [])
+        }
+        guard let arch = MachOArchitecture(rawValue: targetArch), arch == .arm64 || arch == .x86_64 else {
+            return PrivilegedOperationResponse(succeeded: false, message: "Unsupported target architecture: \(targetArch)")
+        }
+
+        let callerHome = try validatedHomeDirectory(forUID: uid)
+        let userApps = PathSafetyPolicy.normalizePath(callerHome.appendingPathComponent("Applications").path) + "/"
+
+        var reports: [ThinningReport] = []
+        reports.reserveCapacity(bundlePaths.count)
+        var totalSaved: UInt64 = 0
+        var successCount = 0
+        var errors: [String] = []
+
+        for bundlePath in bundlePaths {
+            do {
+                let validURL = try PathSafetyPolicy.validateForRemoval(
+                    path: bundlePath,
+                    allowSymlinkToProtectedTarget: false,
+                    homeDirectory: callerHome
+                )
+                guard validURL.pathExtension.lowercased() == "app" else {
+                    errors.append("\(bundlePath): target must be a .app bundle")
+                    continue
+                }
+                var sb = stat()
+                guard lstat(validURL.path, &sb) == 0, (sb.st_mode & S_IFMT) == S_IFDIR else {
+                    errors.append("\(bundlePath): target must be a real .app directory")
+                    continue
+                }
+                let resolvedBundle = validURL.resolvingSymlinksInPath()
+                if geteuid() == 0 {
+                    guard resolvedBundle.path.hasPrefix("/Applications/") || resolvedBundle.path.hasPrefix(userApps) else {
+                        errors.append("\(bundlePath): privileged thinning restricted to /Applications and ~/Applications")
+                        continue
+                    }
+                }
+                let infoPlist = resolvedBundle.appendingPathComponent("Contents/Info.plist")
+                guard FileManager.default.fileExists(atPath: infoPlist.path) else {
+                    errors.append("\(bundlePath): missing Contents/Info.plist")
+                    continue
+                }
+
+                let report = try MachOThinner.thinBundle(
+                    at: resolvedBundle,
+                    keepArchitecture: arch,
+                    dryRun: false,
+                    resignAdHoc: resignAdHoc
+                )
+                reports.append(report)
+                totalSaved += report.bytesSaved
+                if report.thinnedBinaryCount > 0 || report.failedBinaries.isEmpty {
+                    successCount += 1
+                } else {
+                    errors.append("\(resolvedBundle.lastPathComponent): \(report.failedBinaries.first ?? "thinning failed")")
+                }
+            } catch {
+                errors.append("\(URL(fileURLWithPath: bundlePath).lastPathComponent): \(error.localizedDescription)")
+            }
+        }
+
+        if errors.isEmpty {
+            return PrivilegedOperationResponse(
+                succeeded: true,
+                message: "Thinned \(successCount) protected app(s), saved \(Formatting.byteString(totalSaved)).",
+                bytesSaved: totalSaved,
+                bundleReports: reports
+            )
+        }
+        return PrivilegedOperationResponse(
+            succeeded: successCount > 0,
+            message: "Thinned \(successCount) of \(bundlePaths.count) protected app(s) (\(Formatting.byteString(totalSaved))); \(errors.count) failed.",
+            bytesSaved: totalSaved,
+            bundleReports: reports
         )
     }
 

@@ -196,33 +196,49 @@ struct ThinnerView: View {
 
             Divider()
             HStack(spacing: 10) {
-                Text("\(model.selectedThinnerApps.count) selected · Projected savings: \(Formatting.byteString(model.projectedSelectedThinSavings))")
-                    .font(.callout)
-                    .foregroundStyle(.secondary)
-                    .lineLimit(1)
-                Spacer()
-                Button("Unselect All") {
-                    model.unselectAllThinner()
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.selectedThinnerIDs.isEmpty || model.isThinning)
-                .help("Deselect all checked apps without clearing dry-run estimates")
+                if model.isThinning {
+                    ProgressView()
+                        .controlSize(.small)
+                    Text(model.thinningProgressText ?? "Thinning selected applications…")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Stop") {
+                        model.cancelBatchThinning()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.cancelThinningRequested)
+                    .help("Stop after the current user-writable application finishes")
+                } else {
+                    Text("\(model.selectedThinnerApps.count) selected · Projected savings: \(Formatting.byteString(model.projectedSelectedThinSavings))")
+                        .font(.callout)
+                        .foregroundStyle(.secondary)
+                        .lineLimit(1)
+                    Spacer()
+                    Button("Unselect All") {
+                        model.unselectAllThinner()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.selectedThinnerIDs.isEmpty || model.isThinning)
+                    .help("Deselect all checked apps without clearing dry-run estimates")
 
-                Button("Reset Dry Runs") {
-                    model.resetThinnerDryRuns()
-                }
-                .buttonStyle(.bordered)
-                .disabled(model.thinnerReports.isEmpty || model.isThinning || model.isDryRunningAll)
-                .help("Clear all dry-run estimates and reset selection")
+                    Button("Reset Dry Runs") {
+                        model.resetThinnerDryRuns()
+                    }
+                    .buttonStyle(.bordered)
+                    .disabled(model.thinnerReports.isEmpty || model.isThinning || model.isDryRunningAll)
+                    .help("Clear all dry-run estimates and reset selection")
 
-                Button {
-                    showBatchConfirmSheet = true
-                } label: {
-                    Label("Thin Selected (\(model.selectedThinnerApps.count))", systemImage: "cpu")
+                    Button {
+                        showBatchConfirmSheet = true
+                    } label: {
+                        Label("Thin Selected (\(model.selectedThinnerApps.count))", systemImage: "cpu")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.selectedThinnerApps.isEmpty || model.isThinning)
+                    .help("Review and thin all checked Universal apps")
                 }
-                .buttonStyle(.borderedProminent)
-                .disabled(model.selectedThinnerApps.isEmpty || model.isThinning)
-                .help("Review and thin all checked Universal apps")
             }
             .padding(14)
         }
@@ -233,6 +249,19 @@ struct ThinnerView: View {
                 Text("The following \(model.selectedThinnerApps.count) application(s) will be thinned to \(MachOThinner.nativeArchitecture().displayName), freeing an estimated \(Formatting.byteString(model.projectedSelectedThinSavings)):")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+
+                if model.selectedProtectedThinnerCount > 0 {
+                    HStack(spacing: 8) {
+                        Image(systemName: "lock.shield")
+                            .foregroundStyle(Color.accentColor)
+                        Text("\(model.selectedProtectedThinnerCount) protected app(s) are batched into a single administrator prompt—you will only be asked for your password once.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(8)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(Color.accentColor.opacity(0.08)))
+                }
 
                 List(model.selectedThinnerApps) { app in
                     HStack {
