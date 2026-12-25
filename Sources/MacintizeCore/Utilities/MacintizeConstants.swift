@@ -2,7 +2,7 @@ import Foundation
 
 public enum MacintizeConstants {
     public static let appName = "macintize"
-    public static let version = "3.0.0"
+    public static let version = "3.1.0"
     public static let bundleID = "com.margun.macintize"
     public static let finderExtensionBundleID = "com.margun.macintize.finder-extension"
     public static let helperBundleID = "com.margun.macintize.helper"
@@ -15,6 +15,8 @@ public enum MacintizeConstants {
     public static let cliSymlinkPath = "/usr/local/bin/macintize"
     public static let urlScheme = "macintize"
     public static let repositoryURL = URL(string: "https://github.com/marinegundoctor/macintize")!
+    public static let userGuideURL = URL(string: "https://github.com/marinegundoctor/macintize/blob/main/docs/USER_GUIDE.md")!
+    public static let issuesURL = URL(string: "https://github.com/marinegundoctor/macintize/issues")!
 
     /// Automatically derived from the running binary's Apple-anchored signature (works in both
     /// `macintize.app` and `MacintizeHelper`), or `nil` on local ad-hoc builds.

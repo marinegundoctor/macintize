@@ -189,6 +189,14 @@ public enum TrashAndUndoEngine {
         }
         try? saveLedger(ledger, to: ledgerURL)
 
+        DiagnosticLogger.shared.action(
+            category: "Trash",
+            "Moved \(recordedItems.count) item(s) for '\(label)' (\(Formatting.byteString(totalBytes))) to Trash."
+        )
+        for msg in failures {
+            DiagnosticLogger.shared.warning(category: "Trash", msg)
+        }
+
         return TrashExecutionResult(batch: batch, movedCount: recordedItems.count, failedMessages: failures)
     }
 
@@ -260,6 +268,14 @@ public enum TrashAndUndoEngine {
         if failures.isEmpty || restored == batch.items.count {
             let updated = loadLedger(from: ledgerURL).filter { $0.id != batch.id }
             try? saveLedger(updated, to: ledgerURL)
+        }
+
+        DiagnosticLogger.shared.action(
+            category: "Restore",
+            "Restored \(restored) item(s) from batch '\(batch.label)'."
+        )
+        for msg in failures {
+            DiagnosticLogger.shared.warning(category: "Restore", msg)
         }
 
         return (restored, failures)

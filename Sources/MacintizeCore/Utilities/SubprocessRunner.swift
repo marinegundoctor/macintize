@@ -115,7 +115,8 @@ public enum SubprocessRunner {
         currentDirectory: URL? = nil,
         timeoutSeconds: TimeInterval = 60
     ) async throws -> SubprocessResult {
-        try await withCheckedThrowingContinuation { continuation in
+        let startTime = Date()
+        return try await withCheckedThrowingContinuation { continuation in
             let process = Process()
             process.executableURL = executable
             process.arguments = arguments
@@ -142,8 +143,21 @@ public enum SubprocessRunner {
                     guard once.trySet() else { return }
                     let stdout = String(data: stdoutBox.get(), encoding: .utf8) ?? ""
                     let stderr = String(data: stderrBox.get(), encoding: .utf8) ?? ""
+                    let elapsedMs = Int(Date().timeIntervalSince(startTime) * 1000)
+                    let exitCode = finishedProcess.terminationStatus
+                    if exitCode == 0 {
+                        DiagnosticLogger.shared.debug(
+                            category: "Process",
+                            "\(executable.lastPathComponent) (args: \(arguments.count)) exited 0 in \(elapsedMs)ms."
+                        )
+                    } else {
+                        DiagnosticLogger.shared.debug(
+                            category: "Process",
+                            "\(executable.lastPathComponent) (args: \(arguments.count)) exited \(exitCode) in \(elapsedMs)ms."
+                        )
+                    }
                     continuation.resume(returning: SubprocessResult(
-                        exitCode: finishedProcess.terminationStatus,
+                        exitCode: exitCode,
                         stdout: stdout,
                         stderr: stderr
                     ))
@@ -182,6 +196,10 @@ public enum SubprocessRunner {
                         kill(process.processIdentifier, SIGKILL)
                     }
                 }
+                DiagnosticLogger.shared.debug(
+                    category: "Process",
+                    "\(executable.lastPathComponent) timed out after \(Int(timeoutSeconds))s."
+                )
                 continuation.resume(throwing: SubprocessError.timedOut(
                     executable: executable.path,
                     seconds: timeoutSeconds

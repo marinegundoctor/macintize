@@ -30,6 +30,49 @@ struct SettingsView: View {
                         .foregroundStyle(.secondary)
                 }
 
+                Section("Appearance") {
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Text("Text Size")
+                            Spacer()
+                            Text("\(model.textSizeStep.label) (\(Int(round(model.textSizeStep.scale * 100)))%)")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                            if model.textSizeStep != .standard {
+                                Button("Reset") {
+                                    model.setTextSizeStep(.standard)
+                                }
+                                .buttonStyle(.borderless)
+                                .font(.caption)
+                            }
+                        }
+                        HStack(spacing: 8) {
+                            Text("A")
+                                .font(.system(size: 11))
+                                .foregroundStyle(.secondary)
+                            Slider(
+                                value: Binding(
+                                    get: { Double(model.textSizeStep.rawValue) },
+                                    set: { val in
+                                        let rounded = Int(val.rounded())
+                                        if let step = AppTextSizeStep(rawValue: rounded) {
+                                            model.setTextSizeStep(step)
+                                        }
+                                    }
+                                ),
+                                in: Double(AppTextSizeStep.compact.rawValue)...Double(AppTextSizeStep.extraLarge.rawValue),
+                                step: 1
+                            )
+                            Text("A")
+                                .font(.system(size: 16, weight: .medium))
+                                .foregroundStyle(.secondary)
+                        }
+                        Text("Adjusts text legibility across Summary, Applications, caches, and maintenance lists without crowding disk charts.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Updates") {
                     Toggle("Check for updates automatically", isOn: Binding(
                         get: { model.autoCheckUpdates },
@@ -158,24 +201,51 @@ struct SettingsView: View {
                             }
                         }
                     } else {
-                        HStack {
+                        HStack(spacing: 8) {
                             TextField("Model ID", text: $draftModel)
                                 .textFieldStyle(.roundedBorder)
                                 .onChange(of: draftModel) { _, newValue in
                                     model.setAIModel(newValue, for: model.aiAdvisorProvider)
                                 }
 
-                            if !model.aiAdvisorProvider.suggestedModels.isEmpty {
-                                Menu("Presets") {
-                                    ForEach(model.aiAdvisorProvider.suggestedModels, id: \.self) { suggested in
-                                        Button(suggested) {
-                                            draftModel = suggested
-                                            model.setAIModel(suggested, for: model.aiAdvisorProvider)
+                            let liveModels = model.fetchedAIModels[model.aiAdvisorProvider] ?? []
+                            Menu("Presets") {
+                                if !liveModels.isEmpty {
+                                    Section("Live from Provider (\(liveModels.count))") {
+                                        ForEach(liveModels, id: \.self) { live in
+                                            Button(live) {
+                                                draftModel = live
+                                                model.setAIModel(live, for: model.aiAdvisorProvider)
+                                            }
                                         }
                                     }
                                 }
-                                .fixedSize()
+                                if !model.aiAdvisorProvider.suggestedModels.isEmpty {
+                                    Section("Recommended (Dec 2026)") {
+                                        ForEach(model.aiAdvisorProvider.suggestedModels, id: \.self) { suggested in
+                                            Button(suggested) {
+                                                draftModel = suggested
+                                                model.setAIModel(suggested, for: model.aiAdvisorProvider)
+                                            }
+                                        }
+                                    }
+                                }
                             }
+                            .fixedSize()
+
+                            Button(model.isFetchingAIModels ? "Fetching…" : "Fetch Models") {
+                                Task {
+                                    await model.fetchLiveAIModels(draftAPIKey: draftAPIKey)
+                                }
+                            }
+                            .disabled(model.isFetchingAIModels)
+                            .help("Query your provider's live /models endpoint")
+                        }
+
+                        if let fetchMsg = model.aiFetchModelsMessage {
+                            Text(fetchMsg)
+                                .font(.caption2)
+                                .foregroundStyle(model.aiFetchModelsSucceeded == true ? .green : .orange)
                         }
 
                         if model.aiAdvisorProvider.supportsCustomEndpoint {
@@ -205,6 +275,8 @@ struct SettingsView: View {
                             }
                         }
                     }
+
+                    ProviderKeyPortalRow(provider: model.aiAdvisorProvider)
 
                     if let note = model.aiAdvisorProvider.apiKeyHelpNote {
                         Text(note)
@@ -305,6 +377,26 @@ struct SettingsView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                 }
+                Section("Diagnostics & Activity Log") {
+                    Picker("Log Verbosity", selection: Binding(
+                        get: { model.diagnosticLogVerbosity },
+                        set: { model.setDiagnosticLogVerbosity($0) }
+                    )) {
+                        ForEach(DiagnosticLogVerbosity.allCases) { v in
+                            Text(v.rawValue).tag(v)
+                        }
+                    }
+                    HStack {
+                        Text("Logs actions, warnings, errors, and unclean exits locally in ~/Library/Logs/macintize/macintize.log.")
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                        Spacer()
+                        Button("View Log…") {
+                            model.refreshDiagnosticLog()
+                            model.showDiagnosticLog = true
+                        }
+                    }
+                }
             }
             .formStyle(.grouped)
             .tabItem { Label("Security", systemImage: "lock.shield") }
@@ -329,7 +421,8 @@ struct SettingsView: View {
             .tabItem { Label("About", systemImage: "info.circle") }
             .tag(SettingsTab.about)
         }
-        .frame(width: 580, height: 500)
+        .frame(width: 610, height: 550)
+        .environment(\.appTypography, model.typography)
         .task {
             await model.refreshDoctor()
         }

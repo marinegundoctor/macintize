@@ -77,7 +77,7 @@ struct AIAdvisorSheet: View {
 
                 DisclosureGroup("Inspect exact metadata sent (zero file contents, username redacted)", isExpanded: $showPayloadPreview) {
                     ScrollView {
-                        Text(AIAdvisorEngine.buildPrompts(for: context).user)
+                        Text(AIAdvisorEngine.buildPrompts(for: context, provider: model.aiAdvisorProvider).user)
                             .font(.caption.monospaced())
                             .frame(maxWidth: .infinity, alignment: .leading)
                             .textSelection(.enabled)
@@ -242,6 +242,8 @@ struct AIAdvisorSheet: View {
                             Text(p.displayName).tag(p)
                         }
                     }
+
+                    ProviderKeyPortalRow(provider: model.aiAdvisorProvider)
 
                     if let note = model.aiAdvisorProvider.apiKeyHelpNote {
                         Text(note)

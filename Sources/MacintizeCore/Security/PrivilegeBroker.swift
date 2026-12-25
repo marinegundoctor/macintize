@@ -77,10 +77,38 @@ public actor PrivilegeBroker {
     }
 
     public func execute(_ request: PrivilegedOperationRequest) async throws -> PrivilegedOperationResponse {
-        if currentMode() == .smAppServiceDaemon {
-            return try await executeViaXPC(request)
+        let mode = currentMode()
+        let desc = Self.describe(request)
+        DiagnosticLogger.shared.info(category: "Privilege", "Requesting \(desc) via \(mode.rawValue).")
+        do {
+            let response: PrivilegedOperationResponse
+            if mode == .smAppServiceDaemon {
+                response = try await executeViaXPC(request)
+            } else {
+                response = try await executeViaAuthorizedRunner(request)
+            }
+            if response.succeeded {
+                DiagnosticLogger.shared.info(category: "Privilege", "Completed \(desc): \(response.message)")
+            } else {
+                DiagnosticLogger.shared.warning(category: "Privilege", "Rejected/partial \(desc): \(response.message)")
+            }
+            return response
+        } catch {
+            DiagnosticLogger.shared.warning(category: "Privilege", "Cancelled/failed \(desc): \(error.localizedDescription)")
+            throw error
         }
-        return try await executeViaAuthorizedRunner(request)
+    }
+
+    private static func describe(_ request: PrivilegedOperationRequest) -> String {
+        switch request {
+        case let .trashItems(pairs, _): return "trashItems(\(pairs.count))"
+        case let .restoreItems(pairs, _): return "restoreItems(\(pairs.count))"
+        case .thinMachOBundle: return "thinMachOBundle(1)"
+        case let .thinMachOBundles(paths, _, _): return "thinMachOBundles(\(paths.count))"
+        case .forgetPackageReceipt: return "forgetPackageReceipt"
+        case .installCLISymlink: return "installCLISymlink"
+        case .removeCLISymlink: return "removeCLISymlink"
+        }
     }
 
     public func executeDirectlyAsCurrentUser(_ request: PrivilegedOperationRequest) -> PrivilegedOperationResponse {

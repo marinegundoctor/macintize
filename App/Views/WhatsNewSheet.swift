@@ -4,6 +4,8 @@ import SwiftUI
 
 struct WhatsNewSheet: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         VStack(alignment: .leading, spacing: 18) {
@@ -13,10 +15,10 @@ struct WhatsNewSheet: View {
                     .frame(width: 56, height: 56)
                 VStack(alignment: .leading, spacing: 3) {
                     Text("What's New in macintize v\(MacintizeConstants.version)")
-                        .font(.title2.weight(.semibold))
-                    Text("Major release — smarter cache cleanup, optional AI Advisor, and faster maintenance")
-                        .font(.subheadline)
-                        .foregroundStyle(.secondary)
+                        .font(.system(size: round(20 * model.typography.step.scale), weight: .semibold))
+                    Text("Smarter AI Advisor, current Dec 2026 models, Help Center, Light Mode polish & logs")
+                        .font(type.subtitle)
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
                 }
                 Spacer()
             }
@@ -27,26 +29,26 @@ struct WhatsNewSheet: View {
                 highlightRow(
                     icon: "sparkles",
                     color: .purple,
-                    title: "On-Device & BYOK AI Storage Advisor",
-                    description: "Strictly opt-in, read-only, and metadata-only. Uses Apple Intelligence on-device (zero key, zero network) or your own API key for Gemini, Perplexity, Claude, ChatGPT, DeepInfra, or local Ollama/LM Studio/MLX servers."
+                    title: "Fixed On-Device AI & Expanded to 12 Providers",
+                    description: "Resolved Apple Intelligence guardrail false positives with permissive transforms and clean summaries. Updated Gemini (3.5/3.8/4), OpenAI (GPT-6), Claude (5.x), Perplexity Orchestrator, and DeepInfra—plus first-class OpenRouter, Groq, Together AI, Mistral AI, live Fetch Models, and clickable API-key portal links."
                 )
                 highlightRow(
-                    icon: "hammer.fill",
-                    color: .orange,
-                    title: "Developer Caches Impact & Subfolder Inspector",
-                    description: "See re-download impact badges and detailed popovers on every cache, protect non-rebuildable Xcode Archives with caution warnings, and selectively trash stale subfolders like older iOS DeviceSupport versions."
-                )
-                highlightRow(
-                    icon: "cpu",
+                    icon: "textformat.size",
                     color: .blue,
-                    title: "Single-Prompt Batch Universal Thinning",
-                    description: "Thin user-writable Universal apps with zero prompts and batch all protected/root-owned apps into a single administrator prompt—with live progress and Stop support."
+                    title: "Light Mode Contrast & Text Size Slider",
+                    description: "Darkened subtle text and card edges in Light Mode (leaving Dark Mode unchanged), slightly bumped base readability across lists, and added a bounded Text Size slider in Settings → General → Appearance."
                 )
                 highlightRow(
-                    icon: "chart.pie.fill",
+                    icon: "questionmark.circle.fill",
                     color: .teal,
-                    title: "Cushion-Shaded Disk Visualizer",
-                    description: "Explore millions of files across all Apple Silicon cores with interactive Sunburst rings, a 3D cushion-shaded Treemap, and a dedicated Top 50 File Inspector."
+                    title: "Built-In Help Center & Visual GitHub User Guide",
+                    description: "Press ⌘? (or open Help → macintize Help) for a searchable reference covering every tool, shortcut, and safety rule—plus a one-click link to the screenshot-illustrated User Guide on GitHub."
+                )
+                highlightRow(
+                    icon: "doc.text.magnifyingglass",
+                    color: .orange,
+                    title: "Activity & Diagnostic Log",
+                    description: "Review human-readable file actions, warnings, errors, and unclean-exit stability notices in Help → Activity & Diagnostic Log… (⌥⌘L). Defaults to Brief with Off/Verbose modes and PII-redacted clipboard export."
                 )
             }
 
@@ -56,7 +58,7 @@ struct WhatsNewSheet: View {
 
             HStack {
                 Link("View Release Notes on GitHub", destination: URL(string: "https://github.com/marinegundoctor/macintize/releases/tag/v\(MacintizeConstants.version)")!)
-                    .font(.callout)
+                    .font(type.body)
                 Spacer()
                 Button("Continue") {
                     model.dismissWhatsNew()
@@ -66,7 +68,8 @@ struct WhatsNewSheet: View {
             }
         }
         .padding(24)
-        .frame(width: 560, height: 470)
+        .frame(width: 580, height: 500)
+        .environment(\.appTypography, model.typography)
     }
 
     private func highlightRow(icon: String, color: Color, title: String, description: String) -> some View {
@@ -78,10 +81,10 @@ struct WhatsNewSheet: View {
                 .background(RoundedRectangle(cornerRadius: 9).fill(color.opacity(0.14)))
             VStack(alignment: .leading, spacing: 2) {
                 Text(title)
-                    .font(.callout.weight(.semibold))
+                    .font(type.rowTitle)
                 Text(description)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(type.subtitle)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     .fixedSize(horizontal: false, vertical: true)
             }
         }

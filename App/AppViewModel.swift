@@ -206,6 +206,7 @@ final class AppViewModel {
     @ObservationIgnored private let sidebarIconCustomURLKey = "macintize.sidebarIconCustomURL"
     @ObservationIgnored private let aiAdvisorEnabledKey = "macintize.aiAdvisorEnabled"
     @ObservationIgnored private let aiAdvisorProviderKey = "macintize.aiAdvisorProvider"
+    @ObservationIgnored private let textSizeStepKey = "macintize.textSizeStep"
 
     var selectedSection: SidebarSection = .statistics
     var selectedSettingsTab: SettingsTab = .general
@@ -213,7 +214,20 @@ final class AppViewModel {
     var showOnboardingWizard = false
     var showWhatsNewSheet = false
     var showUpdateReminderSheet = false
+    var showHelpCenter = false
+    var showDiagnosticLog = false
     var activeTourStep: GuidedTourStep? = nil
+
+    // Appearance / Typography
+    var textSizeStep: AppTextSizeStep = {
+        let raw = UserDefaults.standard.object(forKey: "macintize.textSizeStep") as? Int ?? 0
+        return AppTextSizeStep(rawValue: raw) ?? .standard
+    }()
+    var typography: AppTypography { AppTypography(step: textSizeStep) }
+
+    // Diagnostics & Activity Log
+    var diagnosticLogVerbosity: DiagnosticLogVerbosity = DiagnosticLogger.shared.verbosity
+    var diagnosticLogEntries: [DiagnosticLogEntry] = []
 
     // Sidebar brand icon action
     var sidebarIconAction: SidebarIconAction = {
@@ -252,6 +266,10 @@ final class AppViewModel {
     var isTestingAIConnection = false
     var aiTestConnectionStatus: String?
     var aiTestConnectionSucceeded: Bool?
+    var fetchedAIModels: [AIAdvisorProvider: [String]] = [:]
+    var isFetchingAIModels = false
+    var aiFetchModelsMessage: String?
+    var aiFetchModelsSucceeded: Bool?
 
     // Applications
     var apps: [InstalledApp] = []
@@ -379,6 +397,10 @@ final class AppViewModel {
                 self.selectedLargestFileID = result.largestFiles.first?.id
                 self.isScanningDiskSpace = false
                 self.diskScanProgress = nil
+                DiagnosticLogger.shared.info(
+                    category: "DiskSpace",
+                    String(format: "Scanned '%@': %d files (%@) in %.1fs.", target.path, result.totalFiles, Formatting.byteString(result.root.sizeBytes), result.elapsedSeconds)
+                )
                 self.setStatus(
                     String(
                         format: "Scanned %d file(s) (%@) in %.1fs.",
@@ -737,6 +759,29 @@ final class AppViewModel {
         showUpdateReminderSheet = false
     }
 
+    func setTextSizeStep(_ step: AppTextSizeStep) {
+        textSizeStep = step
+        UserDefaults.standard.set(step.rawValue, forKey: textSizeStepKey)
+    }
+
+    func setDiagnosticLogVerbosity(_ verbosity: DiagnosticLogVerbosity) {
+        diagnosticLogVerbosity = verbosity
+        DiagnosticLogger.shared.verbosity = verbosity
+        if verbosity != .off {
+            DiagnosticLogger.shared.info(category: "Settings", "Log verbosity changed to \(verbosity.rawValue).")
+        }
+        refreshDiagnosticLog()
+    }
+
+    func refreshDiagnosticLog() {
+        diagnosticLogEntries = DiagnosticLogger.shared.readEntries()
+    }
+
+    func clearDiagnosticLog() {
+        DiagnosticLogger.shared.clearLog()
+        refreshDiagnosticLog()
+    }
+
     func setAIAdvisorEnabled(_ enabled: Bool) {
         aiAdvisorEnabled = enabled
         UserDefaults.standard.set(enabled, forKey: aiAdvisorEnabledKey)
@@ -747,12 +792,24 @@ final class AppViewModel {
         UserDefaults.standard.set(provider.rawValue, forKey: aiAdvisorProviderKey)
         aiTestConnectionStatus = nil
         aiTestConnectionSucceeded = nil
+        aiFetchModelsMessage = nil
+        aiFetchModelsSucceeded = nil
     }
 
     func aiModel(for provider: AIAdvisorProvider) -> String {
-        let stored = UserDefaults.standard.string(forKey: "macintize.aiAdvisorModel.\(provider.rawValue)")?
+        let key = "macintize.aiAdvisorModel.\(provider.rawValue)"
+        let stored = UserDefaults.standard.string(forKey: key)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return stored.isEmpty ? provider.defaultModel : stored
+        guard !stored.isEmpty else { return provider.defaultModel }
+        let migrated = AIAdvisorEngine.migratedModelIfRetired(stored, for: provider)
+        if migrated != stored {
+            UserDefaults.standard.set(migrated, forKey: key)
+            DiagnosticLogger.shared.info(
+                category: "AIAdvisor",
+                "Migrated retired \(provider.shortName) model '\(stored)' to '\(migrated)'."
+            )
+        }
+        return migrated
     }
 
     func setAIModel(_ model: String, for provider: AIAdvisorProvider) {
@@ -761,14 +818,54 @@ final class AppViewModel {
     }
 
     func aiEndpoint(for provider: AIAdvisorProvider) -> String {
-        let stored = UserDefaults.standard.string(forKey: "macintize.aiAdvisorEndpoint.\(provider.rawValue)")?
+        let key = "macintize.aiAdvisorEndpoint.\(provider.rawValue)"
+        let stored = UserDefaults.standard.string(forKey: key)?
             .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        return stored.isEmpty ? provider.defaultEndpoint : stored
+        guard !stored.isEmpty else { return provider.defaultEndpoint }
+        let migrated = AIAdvisorEngine.migratedEndpointIfRetired(stored, for: provider)
+        if migrated != stored {
+            UserDefaults.standard.set(migrated, forKey: key)
+            DiagnosticLogger.shared.info(
+                category: "AIAdvisor",
+                "Migrated legacy \(provider.shortName) endpoint to '\(migrated)'."
+            )
+        }
+        return migrated
     }
 
     func setAIEndpoint(_ endpoint: String, for provider: AIAdvisorProvider) {
         let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
         UserDefaults.standard.set(trimmed, forKey: "macintize.aiAdvisorEndpoint.\(provider.rawValue)")
+    }
+
+    func fetchLiveAIModels(draftAPIKey: String?) async {
+        isFetchingAIModels = true
+        aiFetchModelsMessage = nil
+        aiFetchModelsSucceeded = nil
+        defer { isFetchingAIModels = false }
+
+        let config = currentAIConfiguration()
+        let trimmedDraft = draftAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let key: String?
+        if !config.provider.requiresAPIKey {
+            key = nil
+        } else if !trimmedDraft.isEmpty {
+            key = trimmedDraft
+        } else {
+            key = AIKeychainStore.loadAPIKey(for: config.provider)
+        }
+
+        do {
+            let models = try await AIAdvisorEngine.fetchAvailableModels(configuration: config, apiKey: key)
+            fetchedAIModels[config.provider] = models
+            aiFetchModelsSucceeded = true
+            aiFetchModelsMessage = models.isEmpty
+                ? "No chat models returned by \(config.provider.shortName)."
+                : "Loaded \(models.count) live model(s) from \(config.provider.shortName) — open Presets to choose."
+        } catch {
+            aiFetchModelsSucceeded = false
+            aiFetchModelsMessage = error.localizedDescription
+        }
     }
 
     func currentAIConfiguration() -> AIAdvisorConfiguration {
@@ -1006,6 +1103,7 @@ final class AppViewModel {
         isLoadingApps = true
         defer { isLoadingApps = false }
         apps = await AppInventoryScanner.scanInstalledApps()
+        DiagnosticLogger.shared.debug(category: "Apps", "Scanned \(apps.count) installed application(s).")
         if let selectedApp, let updated = apps.first(where: { $0.id == selectedApp.id }) {
             self.selectedApp = updated
         }
@@ -1086,6 +1184,7 @@ final class AppViewModel {
         isScanningOrphans = true
         defer { isScanningOrphans = false }
         orphans = await OrphanScanner.scanOrphans()
+        DiagnosticLogger.shared.info(category: "Orphans", "Found \(orphans.count) orphaned Library item(s).")
         selectedOrphanIDs = []
         setStatus("Found \(orphans.count) orphaned item(s).", section: .orphans)
     }
@@ -1382,6 +1481,7 @@ final class AppViewModel {
         isScanningCaches = true
         defer { isScanningCaches = false }
         devCaches = await DevCachesEngine.scan()
+        DiagnosticLogger.shared.info(category: "DevCaches", "Measured \(devCaches.count) developer cache location(s).")
         selectedCacheIDs = []
     }
 

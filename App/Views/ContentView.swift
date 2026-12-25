@@ -5,13 +5,17 @@ import SwiftUI
 struct ContentView: View {
     @Bindable var model: AppViewModel
     @Environment(\.openSettings) private var openSettings
+    @Environment(\.colorScheme) private var colorScheme
     @State private var showPermissionsPopover = false
     @State private var isHoveringBrandCard = false
+
+    private var type: AppTypography { model.typography }
 
     var body: some View {
         NavigationSplitView {
             List(SidebarSection.allCases, selection: $model.selectedSection) { section in
                 Label(section.rawValue, systemImage: section.systemImage)
+                    .font(type.sidebarItem)
                     .padding(.vertical, 2)
                     .overlay(
                         RoundedRectangle(cornerRadius: 6)
@@ -44,8 +48,8 @@ struct ContentView: View {
                                     .font(.callout.weight(.semibold))
                                     .foregroundStyle(.primary)
                                 Text(sidebarBrandSubtitle)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
+                                    .font(type.footnote)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
                                     .lineLimit(1)
                             }
                             Spacer(minLength: 0)
@@ -89,11 +93,11 @@ struct ContentView: View {
                             .font(.caption)
                             .foregroundStyle(.secondary)
                         Text("Saved today:")
-                            .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .font(type.footnote)
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         Spacer()
                         Text(Formatting.byteString(model.savingsSummary.todayBytes))
-                            .font(.caption.weight(.medium))
+                            .font(type.footnote.weight(.semibold))
                             .monospacedDigit()
                     }
                     .help("Total disk space cleared or thinned today across GUI and CLI (\(Formatting.byteString(model.sessionBytesSaved)) this session).")
@@ -107,8 +111,8 @@ struct ContentView: View {
                                     .fill(model.doctorReport?.hasFullDiskAccess == true ? Color.green : Color.orange)
                                     .frame(width: 8, height: 8)
                                 Text(model.doctorReport?.hasFullDiskAccess == true ? "Full Disk Access" : "Limited Access")
-                                    .font(.caption)
-                                    .foregroundStyle(.secondary)
+                                    .font(type.footnote)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
                             }
                         }
                         .buttonStyle(.plain)
@@ -163,8 +167,8 @@ struct ContentView: View {
                             .help("New release v\(update.version) is available — click to view details")
                         } else {
                             Text("v\(MacintizeConstants.version)")
-                                .font(.caption2)
-                                .foregroundStyle(.tertiary)
+                                .font(type.footnote)
+                                .foregroundStyle(AppTheme.mutedText(colorScheme))
                         }
                     }
                 }
@@ -269,11 +273,18 @@ struct ContentView: View {
         .sheet(isPresented: $model.showAIAdvisorSheet) {
             AIAdvisorSheet(model: model)
         }
+        .sheet(isPresented: $model.showHelpCenter) {
+            HelpCenterView(model: model)
+        }
+        .sheet(isPresented: $model.showDiagnosticLog) {
+            DiagnosticLogView(model: model)
+        }
         .sheet(isPresented: $model.showUpdateSheet) {
             if let release = model.availableUpdate {
                 UpdateAvailableSheet(model: model, release: release)
             }
         }
+        .environment(\.appTypography, model.typography)
         .alert(
             "Software Update",
             isPresented: Binding(
@@ -308,6 +319,8 @@ struct SectionHeaderView<Trailing: View>: View {
     @ViewBuilder let trailing: () -> Trailing
 
     @State private var showHelp = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     init(
         title: String,
@@ -326,26 +339,26 @@ struct SectionHeaderView<Trailing: View>: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(title)
-                        .font(.headline)
+                        .font(type.sectionTitle)
                     Button {
                         showHelp.toggle()
                     } label: {
                         Image(systemName: "info.circle")
                             .font(.caption)
-                            .foregroundStyle(.secondary)
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     }
                     .buttonStyle(.plain)
                     .help(helpText)
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) {
                         Text(helpText)
-                            .font(.caption)
+                            .font(type.subtitle)
                             .padding(12)
-                            .frame(width: 300, alignment: .leading)
+                            .frame(width: 310, alignment: .leading)
                     }
                 }
                 Text(subtitle)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(type.subtitle)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
             }
             Spacer()
             trailing()

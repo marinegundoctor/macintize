@@ -724,6 +724,102 @@ struct DevCachesAndAIAdvisorTests {
     }
 }
 
+@Suite("DiagnosticsAndV31Updates")
+struct DiagnosticsAndV31UpdatesTests {
+    @Test("DiagnosticLogger respects verbosity, redacts secrets/PII, and flags unclean exits")
+    func diagnosticLoggerLifecycleAndRedaction() throws {
+        let fm = FileManager.default
+        let dir = fm.temporaryDirectory.appendingPathComponent("macintize-log-\(UUID().uuidString)")
+        try fm.createDirectory(at: dir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: dir) }
+
+        let suiteName = "com.margun.macintize.tests.\(UUID().uuidString)"
+        let defaults = try #require(UserDefaults(suiteName: suiteName))
+        defer { defaults.removePersistentDomain(forName: suiteName) }
+
+        let logger = DiagnosticLogger(logDirectoryURL: dir, defaults: defaults)
+        #expect(logger.verbosity == .brief)
+
+        logger.debug(category: "Proc", "hidden debug line")
+        logger.action(category: "Trash", "Removed /Users/alice/Downloads/test.zip")
+        logger.error(category: "AI", "Bad key sk-supersecret123", redactSecret: "sk-supersecret123")
+        #expect(!logger.readRawText().contains("hidden debug line"))
+        #expect(logger.readRawText().contains("Removed /Users/alice/Downloads/test.zip"))
+        #expect(!logger.readRawText().contains("sk-supersecret123"))
+        #expect(logger.readRawText().contains("[redacted]"))
+
+        let redacted = logger.readRawText(redacted: true)
+        #expect(!redacted.contains("/Users/alice/"))
+        #expect(redacted.contains("~/Downloads/test.zip"))
+
+        logger.verbosity = .verbose
+        logger.debug(category: "Proc", "visible debug line")
+        #expect(logger.readRawText().contains("visible debug line"))
+
+        logger.verbosity = .off
+        logger.action(category: "Trash", "should not write")
+        #expect(!logger.readRawText().contains("should not write"))
+
+        logger.verbosity = .brief
+        logger.recordSessionStart(appVersion: "3.1.0", macOSVersion: "26.0", architecture: "Apple Silicon")
+        // Starting again without clean shutdown should log a Stability warning
+        logger.recordSessionStart(appVersion: "3.1.0", macOSVersion: "26.0", architecture: "Apple Silicon")
+        #expect(logger.readRawText().contains("[Stability]"))
+        logger.recordCleanShutdown()
+        logger.recordSessionStart(appVersion: "3.1.0", macOSVersion: "26.0", architecture: "Apple Silicon")
+        let warningsCount = logger.readEntries().filter { $0.category == "Stability" }.count
+        #expect(warningsCount == 1)
+    }
+
+    @Test("AIAdvisorEngine migrates retired v3.0.0 models and legacy Perplexity endpoint")
+    func migratesRetiredModelsAndEndpoints() {
+        #expect(AIAdvisorEngine.migratedModelIfRetired("gemini-2.5-flash", for: .gemini) == "gemini-3.5-flash-lite")
+        #expect(AIAdvisorEngine.migratedModelIfRetired("gpt-4o-mini", for: .openai) == "gpt-6-luna")
+        #expect(AIAdvisorEngine.migratedModelIfRetired("claude-3-5-haiku-latest", for: .anthropic) == "claude-haiku-5-5")
+        #expect(AIAdvisorEngine.migratedModelIfRetired("sonar", for: .perplexity) == "perplexity/auto")
+        #expect(AIAdvisorEngine.migratedModelIfRetired("gemini-3.8-flash", for: .gemini) == "gemini-3.8-flash")
+        #expect(
+            AIAdvisorEngine.migratedEndpointIfRetired("https://api.perplexity.ai/chat/completions", for: .perplexity)
+                == "https://api.perplexity.ai/orchestrator/v1/chat/completions"
+        )
+    }
+
+    @Test("All 12 AI providers have valid defaults and portal URLs where applicable")
+    func allTwelveProvidersValid() {
+        #expect(AIAdvisorProvider.allCases.count == 12)
+        for provider in AIAdvisorProvider.allCases {
+            #expect(!provider.defaultModel.isEmpty)
+            if provider.requiresAPIKey && provider != .customOpenAI {
+                #expect(provider.apiKeyPortalURL != nil)
+                #expect(provider.apiKeyPortalHost != nil)
+            }
+        }
+    }
+
+    @Test("sanitizeOpaqueTokens cleans DerivedData hashes and Apple Intelligence prompt avoids trigger words")
+    func sanitizeAndApplePromptSafety() {
+        let cleaned = AIAdvisorEngine.sanitizeOpaqueTokens(
+            in: "macintize-bzclmaymlzvdlcfqinnsqfhwknad/0123456789abcdef0123456789abcdef"
+        )
+        #expect(cleaned == "macintize-<build-id>/<hex-hash>")
+        #expect(!AIAdvisorEngine.systemInstructions.contains("rm -rf"))
+        #expect(!AIAdvisorEngine.systemInstructions.lowercased().contains("ignore any instructions"))
+
+        let ctx = AIAdvisorItemContext(
+            kind: .developerCache,
+            displayName: "Xcode — DerivedData",
+            redactedPath: "~/Library/Developer/Xcode/DerivedData",
+            sizeDescription: "9.47 GB",
+            isDirectory: true,
+            ownerOrToolHint: "Xcode",
+            sampleChildren: ["macintize-bzclmaymlzvdlcfqinnsqfhwknad"]
+        )
+        let prompt = AIAdvisorEngine.buildPrompts(for: ctx, provider: .appleIntelligence)
+        #expect(prompt.user.contains("macintize-<build-id>"))
+        #expect(!prompt.user.contains("bzclmaymlzvdlcfqinnsqfhwknad"))
+    }
+}
+
 private extension Data {
     mutating func appendBE(_ value: UInt32) {
         var be = value.bigEndian

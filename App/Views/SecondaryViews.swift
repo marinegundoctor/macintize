@@ -4,6 +4,8 @@ import SwiftUI
 
 struct OrphansView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
     @State private var confirmTrash = false
 
     private var selectedBytes: Int64 {
@@ -47,10 +49,10 @@ struct OrphansView: View {
 
                         VStack(alignment: .leading, spacing: 2) {
                             Text(item.inferredIdentifier)
-                                .fontWeight(.medium)
+                                .font(type.rowTitle)
                             Text("\(item.category.rawValue) · \(item.url.path)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(type.subtitle)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -336,6 +338,8 @@ struct ThinnerView: View {
 
 struct DevCachesView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
     @State private var showSubfoldersSheet = false
     @State private var confirmTrashCaches = false
 
@@ -385,12 +389,12 @@ struct DevCachesView: View {
                         VStack(alignment: .leading, spacing: 3) {
                             HStack(spacing: 6) {
                                 Text("\(item.tool) — \(item.name)")
-                                    .fontWeight(.medium)
+                                    .font(type.rowTitle)
                                 BadgePill(text: item.impactLevel.rawValue, tint: impactColor(item.impactLevel))
                             }
                             Text(item.url.path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(type.subtitle)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -743,6 +747,8 @@ private struct DevCacheSubfoldersSheet: View {
 
 struct LaunchServicesView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         VStack(spacing: 0) {
@@ -772,7 +778,7 @@ struct LaunchServicesView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(item.label).fontWeight(.medium)
+                                Text(item.label).font(type.rowTitle)
                                 BadgePill(text: item.domain.rawValue, tint: .secondary)
                                 if item.isExecutableMissing {
                                     BadgePill(text: "Missing Binary", tint: .red)
@@ -781,8 +787,8 @@ struct LaunchServicesView: View {
                                 }
                             }
                             Text(item.executablePath ?? item.plistURL.path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(type.subtitle)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -832,6 +838,8 @@ struct LaunchServicesView: View {
 
 struct ReceiptsView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
     @State private var showSheet = false
 
     var body: some View {
@@ -858,10 +866,10 @@ struct ReceiptsView: View {
                 List(model.receipts) { receipt in
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(receipt.packageID).fontWeight(.medium)
+                            Text(receipt.packageID).font(type.rowTitle)
                             Text("Version \(receipt.version) · \(receipt.installLocation)")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(type.subtitle)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         }
                         Spacer()
                         Button("Files") {
@@ -906,6 +914,8 @@ struct ReceiptsView: View {
 
 struct HomebrewView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         VStack(spacing: 0) {
@@ -948,18 +958,23 @@ struct HomebrewView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
-                                Text(pkg.name).fontWeight(.medium)
+                                Text(pkg.name).font(type.rowTitle)
                                 BadgePill(text: pkg.isCask ? "Cask" : "Formula", tint: pkg.isCask ? .orange : .blue)
                                 if pkg.isOutdated {
                                     BadgePill(text: "→ \(pkg.latestVersion ?? "update")", tint: .green)
                                 }
                             }
                             if !pkg.descriptionText.isEmpty {
-                                Text(pkg.descriptionText).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                                Text(pkg.descriptionText)
+                                    .font(type.subtitle)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    .lineLimit(1)
                             }
                         }
                         Spacer()
-                        Text(pkg.version).font(.caption.monospacedDigit()).foregroundStyle(.secondary)
+                        Text(pkg.version)
+                            .font(type.subtitle.monospacedDigit())
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         if pkg.isOutdated {
                             Button("Upgrade") {
                                 Task { await model.upgradeBrewPackage(pkg) }
@@ -985,6 +1000,8 @@ struct HomebrewView: View {
 
 struct UndoHistoryView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         VStack(spacing: 0) {
@@ -1005,10 +1022,10 @@ struct UndoHistoryView: View {
                 List(model.undoLedger) { batch in
                     HStack {
                         VStack(alignment: .leading, spacing: 3) {
-                            Text(batch.label).fontWeight(.medium)
+                            Text(batch.label).font(type.rowTitle)
                             Text("\(batch.items.count) item(s) · \(Formatting.byteString(batch.totalBytes)) · \(batch.createdAt.formatted(date: .abbreviated, time: .shortened))")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(type.subtitle)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         }
                         Spacer()
                         Button("Restore Batch") {
@@ -1030,6 +1047,8 @@ struct UndoHistoryView: View {
 
 struct StatisticsView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
     @State private var confirmClear = false
 
     private var summary: SavingsSummary { model.savingsSummary }
@@ -1061,15 +1080,16 @@ struct StatisticsView: View {
                     if !summary.byKind.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
                             Text("By Category")
-                                .font(.headline)
+                                .font(type.sectionTitle)
                             ForEach(SavingsEventKind.allCases, id: \.self) { kind in
                                 if let bytes = summary.byKind[kind], bytes > 0 {
                                     HStack {
                                         Text(kind.rawValue)
+                                            .font(type.body)
                                         Spacer()
                                         Text(Formatting.byteString(bytes))
-                                            .monospacedDigit()
-                                            .foregroundStyle(.secondary)
+                                            .font(type.body.monospacedDigit())
+                                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
                                     }
                                     .padding(.vertical, 4)
                                     Divider()
@@ -1077,29 +1097,34 @@ struct StatisticsView: View {
                             }
                         }
                         .padding(14)
-                        .background(Color.secondary.opacity(0.06))
+                        .background(AppTheme.cardBackground(colorScheme))
                         .clipShape(RoundedRectangle(cornerRadius: 10))
+                        .overlay(
+                            RoundedRectangle(cornerRadius: 10)
+                                .stroke(AppTheme.cardBorder(colorScheme), lineWidth: 1)
+                        )
                     }
 
                     VStack(alignment: .leading, spacing: 8) {
                         Text("Recent Activity")
-                            .font(.headline)
+                            .font(type.sectionTitle)
                         if model.savingsEvents.isEmpty {
                             Text("No cleanups recorded yet. Uninstall an app, clean caches, or thin a Universal binary to start tracking.")
-                                .font(.callout)
-                                .foregroundStyle(.secondary)
+                                .font(type.body)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         } else {
                             ForEach(model.savingsEvents.prefix(50)) { event in
                                 HStack {
                                     VStack(alignment: .leading, spacing: 2) {
-                                        Text(event.label).fontWeight(.medium)
+                                        Text(event.label)
+                                            .font(type.rowTitle)
                                         Text("\(event.kind.rawValue) · \(event.itemCount) item(s) · \(event.timestamp.formatted(date: .abbreviated, time: .shortened))")
-                                            .font(.caption)
-                                            .foregroundStyle(.secondary)
+                                            .font(type.subtitle)
+                                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
                                     }
                                     Spacer()
                                     Text(Formatting.byteString(event.bytesSaved))
-                                        .font(.callout.monospacedDigit())
+                                        .font(type.body.monospacedDigit())
                                         .foregroundStyle(.green)
                                 }
                                 .padding(.vertical, 4)
@@ -1127,22 +1152,28 @@ private struct StatSummaryCard: View {
     let title: String
     let value: String
     let subtitle: String
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         VStack(alignment: .leading, spacing: 4) {
             Text(title)
-                .font(.caption)
-                .foregroundStyle(.secondary)
+                .font(type.cardTitle)
+                .foregroundStyle(AppTheme.secondaryText(colorScheme))
             Text(value)
-                .font(.title2.weight(.semibold))
+                .font(type.cardValue)
                 .monospacedDigit()
             Text(subtitle)
-                .font(.caption2)
-                .foregroundStyle(.tertiary)
+                .font(type.footnote)
+                .foregroundStyle(AppTheme.mutedText(colorScheme))
         }
         .frame(maxWidth: .infinity, alignment: .leading)
         .padding(12)
-        .background(Color.secondary.opacity(0.08))
+        .background(AppTheme.cardBackground(colorScheme))
         .clipShape(RoundedRectangle(cornerRadius: 10))
+        .overlay(
+            RoundedRectangle(cornerRadius: 10)
+                .stroke(AppTheme.cardBorder(colorScheme), lineWidth: 1)
+        )
     }
 }

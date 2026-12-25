@@ -159,6 +159,8 @@ struct ApplicationsView: View {
 
 private struct AppRowView: View {
     let app: InstalledApp
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         HStack(spacing: 10) {
@@ -167,7 +169,7 @@ private struct AppRowView: View {
             VStack(alignment: .leading, spacing: 2) {
                 HStack(spacing: 6) {
                     Text(app.name)
-                        .fontWeight(.medium)
+                        .font(type.rowTitle)
                         .lineLimit(1)
                     if app.isRunning {
                         Circle()
@@ -177,8 +179,8 @@ private struct AppRowView: View {
                     }
                 }
                 Text(app.bundleIdentifier.isEmpty ? app.bundleURL.lastPathComponent : app.bundleIdentifier)
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(type.subtitle)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     .lineLimit(1)
             }
 
@@ -186,11 +188,11 @@ private struct AppRowView: View {
 
             VStack(alignment: .trailing, spacing: 2) {
                 Text(Formatting.byteString(app.sizeBytes))
-                    .font(.caption)
+                    .font(type.subtitle)
                     .monospacedDigit()
                 Text(app.architecture.displayName)
-                    .font(.caption2)
-                    .foregroundStyle(app.architecture == .universal ? .blue : .secondary)
+                    .font(type.footnote)
+                    .foregroundStyle(app.architecture == .universal ? .blue : AppTheme.mutedText(colorScheme))
             }
         }
         .padding(.vertical, 2)
@@ -227,6 +229,8 @@ private struct AppInspectorView: View {
     let app: InstalledApp
     @Bindable var model: AppViewModel
     @Binding var confirmUninstall: Bool
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         VStack(spacing: 0) {
@@ -349,8 +353,8 @@ private struct AppInspectorView: View {
                                 }
                             }
                             Text(item.url.path)
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+                                .font(type.subtitle)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                                 .lineLimit(1)
                                 .truncationMode(.middle)
                         }
@@ -439,13 +443,14 @@ struct AppIconImage: View {
 struct BadgePill: View {
     let text: String
     let tint: Color
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         Text(text)
-            .font(.caption2.weight(.medium))
+            .font(type.badge)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
-            .background(tint.opacity(0.15))
+            .background(tint.opacity(0.16))
             .foregroundStyle(tint)
             .clipShape(Capsule())
     }

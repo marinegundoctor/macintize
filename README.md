@@ -52,7 +52,8 @@ Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will 
 - **Universal Binary Thinner:** Pure-Swift `FAT_MAGIC` / `FAT_MAGIC_64` parser with overflow-safe bounds checks, **dry-run multi-select batch thinning** (single administrator prompt for all protected apps in a batch + live progress & stop support), 1 MB streamed slice extraction, atomic replacement preserving POSIX permissions, and optional ad-hoc re-signing.
 - **Opt-In Update Notifier & Reminder:** Zero-dependency GitHub Releases update checker (off by default; opt-in during setup, via the dismissible 30-day reminder / **"Stop Bugging Me"** prompt, or in Settings, plus manual **macintize → Check for Updates…**) with 1-click Homebrew upgrade command copy and direct DMG download. Never auto-downloads or auto-installs.
 - **Developer Caches Impact & Subfolder Inspector:** Scans Xcode (`DerivedData`, `Archives`, `iOS DeviceSupport`, Simulator caches), SwiftPM, CocoaPods, npm, pnpm, Yarn, Bun, Cargo, Go, pip, uv, Gradle, and Homebrew downloads—with re-download impact badges, detailed `ⓘ` popovers, explicit **Caution** warnings for non-rebuildable `Xcode — Archives`, and a **Subfolders** sheet featuring modified ages, **"Select > 90 Days Old"**, and selective trashing.
-- **On-Device & BYOK AI Storage Advisor (Opt-In):** Strictly on-demand, read-only, metadata-only analysis powered by **Apple Intelligence (On-Device `FoundationModels`)** with zero API key or network call—or your own Keychain-stored API key for **Google Gemini**, **Perplexity (Sonar API)**, **OpenAI**, **Anthropic (Claude)**, **DeepInfra**, **Local Server (Ollama / LM Studio / MLX)**, or any HTTPS OpenAI-compatible endpoint. Redacts `/Users/<username>` automatically and lets you inspect the exact JSON metadata sent. Available inside Developer Caches, Disk Space Visualizer, Orphaned Files, Launch Services, and Applications.
+- **On-Device & BYOK AI Storage Advisor (Opt-In):** Strictly on-demand, read-only, metadata-only analysis powered by **Apple Intelligence (On-Device `FoundationModels`)** with zero API key or network call—or your own Keychain-stored API key across **12 providers** (**Google Gemini**, **OpenAI GPT-6**, **Anthropic Claude 5.x**, **Perplexity Orchestrator API**, **OpenRouter**, **Groq**, **Together AI**, **Mistral AI**, **DeepInfra**, **Local Server (Ollama / LM Studio / MLX)**, and **Custom OpenAI-Compatible** HTTPS endpoints). Includes live **Fetch Models**, clickable API-key portal links, automatic `/Users/<username>` redaction, and payload preview.
+- **Built-In Help Center, Light Mode Contrast & Diagnostic Logs:** Searchable in-app Help (`⌘?`) linked to the illustrated [User Guide](docs/USER_GUIDE.md), darkened Light Mode text/card contrast with a bounded **Text Size** slider, and a PII-aware rotating **Activity & Diagnostic Log** (`⌥⌘L`) with `Off` / `Brief` / `Verbose` modes and unclean-exit tracking.
 - **What's New & Customizable Sidebar Brand Card:** Shows a crisp **"What's New"** summary after each upgrade (and from the app/`Help` menus), plus a customizable macintize brand card in the sidebar footer (click action configurable via right-click or Settings → General).
 - **Launch Services Manager:** Inspects User Agents, Global Agents, and Global Daemons, highlights entries whose target binary is missing, and unloads/trashes stale plists.
 - **Third-Party Installer Receipts:** Uses documented `/usr/sbin/pkgutil` to inspect installed file lists and forget receipts.
@@ -131,9 +132,10 @@ macintize space [path] [--top <n>] [--json]
 macintize doctor [--json]
 ```
 
-## Roadmap
+## Documentation & Roadmap
 
-See [ROADMAP.md](ROADMAP.md) for planned features—including full `View` menu navigation, an onboarding permissions wizard, an interactive guided tour, and notarized Developer ID releases.
+- Illustrated [User Guide](docs/USER_GUIDE.md) (also built into the app via **`Help → macintize Help`**, `⌘?`)
+- [ROADMAP.md](ROADMAP.md) for planned features and notarized Developer ID releases
 
 ## Contributing
 

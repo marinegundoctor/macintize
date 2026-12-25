@@ -34,7 +34,7 @@ struct MacintizeApp: App {
                 }
                 .disabled(model.isCheckingForUpdates)
             }
-            CommandGroup(after: .newItem) {
+            CommandGroup(replacing: .newItem) {
                 Button("Refresh Applications") {
                     Task { await model.refreshApps() }
                 }
@@ -64,7 +64,20 @@ struct MacintizeApp: App {
                 Button("Undo History") { model.selectedSection = .undoHistory }
                     .keyboardShortcut("0", modifiers: .command)
             }
-            CommandGroup(after: .help) {
+            CommandGroup(replacing: .help) {
+                Button("macintize Help") {
+                    model.showHelpCenter = true
+                }
+                .keyboardShortcut("?", modifiers: .command)
+                Button("Online User Guide & Screenshots (GitHub) ↗") {
+                    NSWorkspace.shared.open(MacintizeConstants.userGuideURL)
+                }
+                Divider()
+                Button("Activity & Diagnostic Log…") {
+                    model.refreshDiagnosticLog()
+                    model.showDiagnosticLog = true
+                }
+                .keyboardShortcut("l", modifiers: [.command, .option])
                 Divider()
                 Button("What's New in macintize…") {
                     model.openWhatsNew()
@@ -74,6 +87,10 @@ struct MacintizeApp: App {
                 }
                 Button("Start Guided Tour") {
                     model.startGuidedTour()
+                }
+                Divider()
+                Button("Report an Issue on GitHub ↗") {
+                    NSWorkspace.shared.open(MacintizeConstants.issuesURL)
                 }
             }
         }
@@ -88,6 +105,22 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     func applicationDidFinishLaunching(_ notification: Notification) {
         NSApp.servicesProvider = self
         NSWindow.allowsAutomaticWindowTabbing = false
+        NSSetUncaughtExceptionHandler { exception in
+            DiagnosticLogger.shared.recordUncaughtException(
+                name: exception.name.rawValue,
+                reason: exception.reason,
+                callStack: exception.callStackSymbols
+            )
+        }
+        DiagnosticLogger.shared.recordSessionStart(
+            appVersion: MacintizeConstants.version,
+            macOSVersion: ProcessInfo.processInfo.operatingSystemVersionString,
+            architecture: MachOThinner.nativeArchitecture().displayName
+        )
+    }
+
+    func applicationWillTerminate(_ notification: Notification) {
+        DiagnosticLogger.shared.recordCleanShutdown()
     }
 
     func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool {
