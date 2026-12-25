@@ -40,6 +40,7 @@ let package = Package(
             path: "Sources/MacintizeCore",
             linkerSettings: [
                 .linkedFramework("AppKit"),
+                .linkedFramework("CoreServices"),
                 .linkedFramework("Security"),
                 .linkedFramework("ServiceManagement"),
                 .linkedFramework("UniformTypeIdentifiers")

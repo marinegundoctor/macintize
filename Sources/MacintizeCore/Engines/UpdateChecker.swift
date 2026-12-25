@@ -85,6 +85,43 @@ public enum UpdateChecker {
         currentVersion: String = MacintizeConstants.version,
         apiURL: URL = latestReleaseAPIURL
     ) async throws -> UpdateCheckOutcome {
+        var lastError: Error = UpdateCheckerError.invalidResponse
+
+        // Retry once on transient 5xx responses before falling back to the unthrottled HTML redirect.
+        for attempt in 0..<2 {
+            do {
+                return try await fetchFromGitHubAPI(currentVersion: currentVersion, apiURL: apiURL)
+            } catch let error as UpdateCheckerError {
+                lastError = error
+                if case let .httpStatus(code) = error, (500..<600).contains(code), attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    continue
+                }
+                if case let .httpStatus(code) = error, code == 403 || code == 429 || (500..<600).contains(code) {
+                    if let fallback = try? await fetchFromReleasesRedirect(currentVersion: currentVersion) {
+                        return fallback
+                    }
+                }
+                throw error
+            } catch {
+                lastError = error
+                if attempt == 0 {
+                    try? await Task.sleep(for: .milliseconds(700))
+                    continue
+                }
+                if let fallback = try? await fetchFromReleasesRedirect(currentVersion: currentVersion) {
+                    return fallback
+                }
+                throw error
+            }
+        }
+        throw lastError
+    }
+
+    private static func fetchFromGitHubAPI(
+        currentVersion: String,
+        apiURL: URL
+    ) async throws -> UpdateCheckOutcome {
         var request = URLRequest(url: apiURL)
         request.timeoutInterval = 15
         request.cachePolicy = .reloadIgnoringLocalCacheData
@@ -118,6 +155,51 @@ public enum UpdateChecker {
                 htmlURL: htmlURL,
                 dmgDownloadURL: dmgURL,
                 publishedAt: publishedDate
+            )
+            return .updateAvailable(info)
+        }
+
+        return .upToDate(currentVersion: normalizedVersion(currentVersion), latestVersion: latestVersion)
+    }
+
+    /// Fallback when api.github.com hits rate limits or transient 5xx timeouts:
+    /// resolves the unthrottled `releases/latest` redirect to `/releases/tag/vX.Y.Z`.
+    private static func fetchFromReleasesRedirect(currentVersion: String) async throws -> UpdateCheckOutcome {
+        guard let latestWebURL = URL(string: "https://github.com/marinegundoctor/macintize/releases/latest") else {
+            throw UpdateCheckerError.invalidResponse
+        }
+        var request = URLRequest(url: latestWebURL)
+        request.httpMethod = "HEAD"
+        request.timeoutInterval = 12
+        request.cachePolicy = .reloadIgnoringLocalCacheData
+        request.setValue("macintize/\(currentVersion)", forHTTPHeaderField: "User-Agent")
+
+        let (_, response) = try await URLSession.shared.data(for: request)
+        guard let http = response as? HTTPURLResponse,
+              (200..<400).contains(http.statusCode),
+              let finalURL = http.url else {
+            throw UpdateCheckerError.invalidResponse
+        }
+        let pathParts = finalURL.pathComponents
+        guard let tagIdx = pathParts.firstIndex(of: "tag"), tagIdx + 1 < pathParts.count else {
+            throw UpdateCheckerError.missingReleaseMetadata
+        }
+        let tagName = pathParts[tagIdx + 1]
+        let latestVersion = normalizedVersion(tagName)
+        guard !latestVersion.isEmpty else {
+            throw UpdateCheckerError.missingReleaseMetadata
+        }
+
+        if isVersion(latestVersion, newerThan: currentVersion) {
+            let dmgURL = URL(string: "https://github.com/marinegundoctor/macintize/releases/download/\(tagName)/macintize-\(latestVersion)-arm64.dmg")
+            let info = AppReleaseInfo(
+                version: latestVersion,
+                tagName: tagName,
+                title: "macintize \(tagName)",
+                releaseNotes: "A new release (\(tagName)) is available on GitHub. Open GitHub Releases to read the full changelog.",
+                htmlURL: finalURL,
+                dmgDownloadURL: dmgURL,
+                publishedAt: nil
             )
             return .updateAvailable(info)
         }

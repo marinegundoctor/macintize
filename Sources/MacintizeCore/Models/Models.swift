@@ -69,7 +69,9 @@ public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
     public let source: AppSource
     public let sizeBytes: Int64
     public let isRunning: Bool
+    public let installedDate: Date?
     public let lastModified: Date?
+    public let lastUsedDate: Date?
     public let teamIdentifier: String?
     public let homebrewCaskToken: String?
 
@@ -84,7 +86,9 @@ public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
         source: AppSource,
         sizeBytes: Int64,
         isRunning: Bool,
+        installedDate: Date? = nil,
         lastModified: Date?,
+        lastUsedDate: Date? = nil,
         teamIdentifier: String? = nil,
         homebrewCaskToken: String? = nil
     ) {
@@ -98,7 +102,9 @@ public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
         self.source = source
         self.sizeBytes = sizeBytes
         self.isRunning = isRunning
+        self.installedDate = installedDate
         self.lastModified = lastModified
+        self.lastUsedDate = lastUsedDate
         self.teamIdentifier = teamIdentifier
         self.homebrewCaskToken = homebrewCaskToken
     }

@@ -256,6 +256,42 @@ private struct AppInspectorView: View {
                             BadgePill(text: "Running", tint: .green)
                         }
                     }
+
+                    HStack(spacing: 14) {
+                        HStack(spacing: 4) {
+                            Text("Installed:")
+                                .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            Text(app.installedDate.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Unknown")
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                        }
+                        .help("Date this app bundle was added to its Applications folder (re-installing from scratch resets this date).")
+
+                        HStack(spacing: 4) {
+                            Text("Updated:")
+                                .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            Text(app.lastModified.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Unknown")
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                        }
+                        .help("Last modified date of the app's Info.plist / bundle.")
+
+                        HStack(spacing: 4) {
+                            Text("Last Used:")
+                                .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            if app.isRunning {
+                                Text("Running now")
+                                    .foregroundStyle(.green)
+                            } else if let used = app.lastUsedDate {
+                                Text(used.formatted(date: .abbreviated, time: .omitted))
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                            } else {
+                                Text("Not recorded")
+                                    .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            }
+                        }
+                        .help("From macOS Spotlight (kMDItemLastUsedDate). Background utilities, login items, and extensions aren't explicitly launched via Finder/Dock and often show 'Not recorded' even when active.")
+                    }
+                    .font(type.footnote)
+                    .padding(.top, 2)
                 }
 
                 Spacer()

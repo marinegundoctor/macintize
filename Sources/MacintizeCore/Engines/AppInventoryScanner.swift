@@ -1,4 +1,5 @@
 import AppKit
+import CoreServices
 import Foundation
 import Security
 
@@ -160,7 +161,14 @@ public enum AppInventoryScanner {
         }
 
         let sizeBytes = includeSizes ? allocatedSize(of: resolvedURL) : 0
-        let modified = (try? resolvedURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let bundleValues = try? resolvedURL.resourceValues(forKeys: [.addedToDirectoryDateKey, .creationDateKey, .contentModificationDateKey])
+        let plistModified = (try? infoPlistURL.resourceValues(forKeys: [.contentModificationDateKey]))?.contentModificationDate
+        let mdItem = MDItemCreateWithURL(kCFAllocatorDefault, resolvedURL as CFURL)
+        let mdDateAdded = mdItem.flatMap { MDItemCopyAttribute($0, kMDItemDateAdded) as? Date }
+        let mdLastUsed = mdItem.flatMap { MDItemCopyAttribute($0, kMDItemLastUsedDate) as? Date }
+
+        let installedDate = bundleValues?.addedToDirectoryDate ?? mdDateAdded ?? bundleValues?.creationDate
+        let updatedDate = plistModified ?? bundleValues?.contentModificationDate
         let teamID = readTeamIdentifier(at: resolvedURL)
 
         return InstalledApp(
@@ -173,7 +181,9 @@ public enum AppInventoryScanner {
             source: source,
             sizeBytes: sizeBytes,
             isRunning: !bundleID.isEmpty && runningBundleIDs.contains(bundleID),
-            lastModified: modified,
+            installedDate: installedDate,
+            lastModified: updatedDate,
+            lastUsedDate: mdLastUsed,
             teamIdentifier: teamID,
             homebrewCaskToken: caskToken
         )

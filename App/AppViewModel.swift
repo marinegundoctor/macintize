@@ -69,6 +69,8 @@ enum AppFilter: String, CaseIterable, Identifiable {
 enum AppSort: String, CaseIterable, Identifiable {
     case name = "Name"
     case size = "Size"
+    case lastUsed = "Last Used"
+    case installed = "Installed"
     case architecture = "Architecture"
 
     var id: String { rawValue }
@@ -619,6 +621,20 @@ final class AppViewModel {
             list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
         case .size:
             list.sort { $0.sizeBytes > $1.sizeBytes }
+        case .lastUsed:
+            list.sort {
+                let d0 = $0.isRunning ? Date.distantFuture : ($0.lastUsedDate ?? Date.distantPast)
+                let d1 = $1.isRunning ? Date.distantFuture : ($1.lastUsedDate ?? Date.distantPast)
+                if d0 != d1 { return d0 > d1 }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        case .installed:
+            list.sort {
+                let d0 = $0.installedDate ?? Date.distantPast
+                let d1 = $1.installedDate ?? Date.distantPast
+                if d0 != d1 { return d0 > d1 }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
         case .architecture:
             list.sort { $0.architecture.displayName < $1.architecture.displayName }
         }
