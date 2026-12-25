@@ -271,20 +271,31 @@ struct SettingsView: View {
                                     model.setAIModel(newValue, for: model.aiAdvisorProvider)
                                 }
 
-                            let liveModels = model.fetchedAIModels[model.aiAdvisorProvider] ?? []
+                            let curated = model.fetchedAIModels[model.aiAdvisorProvider]
                             Menu("Presets") {
-                                if !liveModels.isEmpty {
-                                    Section("Live from Provider (\(liveModels.count))") {
-                                        ForEach(liveModels, id: \.self) { live in
-                                            Button(live) {
-                                                draftModel = live
-                                                model.setAIModel(live, for: model.aiAdvisorProvider)
+                                if let curated, curated.totalKeptCount > 0 {
+                                    if !curated.recommended.isEmpty {
+                                        Section("Recommended for Advisor (\(curated.recommended.count))") {
+                                            ForEach(curated.recommended, id: \.self) { rec in
+                                                Button(rec) {
+                                                    draftModel = rec
+                                                    model.setAIModel(rec, for: model.aiAdvisorProvider)
+                                                }
                                             }
                                         }
                                     }
-                                }
-                                if !model.aiAdvisorProvider.suggestedModels.isEmpty {
-                                    Section("Recommended (Dec 2026)") {
+                                    if !curated.otherTextModels.isEmpty {
+                                        Section("Other Compatible Text Models (\(curated.otherTextModels.count))") {
+                                            ForEach(curated.otherTextModels, id: \.self) { other in
+                                                Button(other) {
+                                                    draftModel = other
+                                                    model.setAIModel(other, for: model.aiAdvisorProvider)
+                                                }
+                                            }
+                                        }
+                                    }
+                                } else if !model.aiAdvisorProvider.suggestedModels.isEmpty {
+                                    Section("Recommended Fast Models") {
                                         ForEach(model.aiAdvisorProvider.suggestedModels, id: \.self) { suggested in
                                             Button(suggested) {
                                                 draftModel = suggested
@@ -296,13 +307,13 @@ struct SettingsView: View {
                             }
                             .fixedSize()
 
-                            Button(model.isFetchingAIModels ? "Fetching…" : "Fetch Models") {
+                            Button(model.isFetchingAIModels ? "Curating…" : "Fetch Models") {
                                 Task {
                                     await model.fetchLiveAIModels(draftAPIKey: draftAPIKey)
                                 }
                             }
                             .disabled(model.isFetchingAIModels)
-                            .help("Query your provider's live /models endpoint")
+                            .help("Fetch live models and filter out image/video/audio/embedding/frontier overkill using on-device Apple Intelligence")
                         }
 
                         if let fetchMsg = model.aiFetchModelsMessage {

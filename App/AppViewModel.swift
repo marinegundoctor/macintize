@@ -281,7 +281,7 @@ final class AppViewModel {
     var isTestingAIConnection = false
     var aiTestConnectionStatus: String?
     var aiTestConnectionSucceeded: Bool?
-    var fetchedAIModels: [AIAdvisorProvider: [String]] = [:]
+    var fetchedAIModels: [AIAdvisorProvider: CuratedAIModelList] = [:]
     var isFetchingAIModels = false
     var aiFetchModelsMessage: String?
     var aiFetchModelsSucceeded: Bool?
@@ -916,12 +916,15 @@ final class AppViewModel {
         }
 
         do {
-            let models = try await AIAdvisorEngine.fetchAvailableModels(configuration: config, apiKey: key)
-            fetchedAIModels[config.provider] = models
+            let curated = try await AIAdvisorEngine.fetchCuratedModels(configuration: config, apiKey: key)
+            fetchedAIModels[config.provider] = curated
             aiFetchModelsSucceeded = true
-            aiFetchModelsMessage = models.isEmpty
-                ? "No chat models returned by \(config.provider.shortName)."
-                : "Loaded \(models.count) live model(s) from \(config.provider.shortName) — open Presets to choose."
+            if curated.totalKeptCount == 0 {
+                aiFetchModelsMessage = "No suitable text models returned by \(config.provider.shortName)."
+            } else {
+                let curatorNote = curated.usedAppleIntelligence ? " · curated with Apple Intelligence" : ""
+                aiFetchModelsMessage = "Selected \(curated.totalKeptCount) text model(s) (\(curated.recommended.count) recommended) from \(curated.rawFetchedCount) fetched\(curatorNote)."
+            }
         } catch {
             aiFetchModelsSucceeded = false
             aiFetchModelsMessage = error.localizedDescription

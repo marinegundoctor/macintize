@@ -818,6 +818,41 @@ struct DiagnosticsAndV31UpdatesTests {
         #expect(prompt.user.contains("macintize-<build-id>"))
         #expect(!prompt.user.contains("bzclmaymlzvdlcfqinnsqfhwknad"))
     }
+
+    @Test("Model curator weeds out image, video, audio, embedding, and frontier overkill models")
+    func curatesFetchedModelsCleanly() async {
+        let noisy: [String] = [
+            "gemini-nano-banana-3",
+            "google/veo-3.1-fast",
+            "lyria-4",
+            "black-forest-labs/FLUX-2-pro",
+            "Bria/remove_background",
+            "BAAI/bge-m3",
+            "intfloat/e5-large-v2",
+            "Lightricks/LTX-2.5-Fast",
+            "gemini-robotics-er-2-preview",
+            "anthropic/claude-opus-5-5",
+            "gemini-3.5-flash-lite",
+            "gemini-3.8-flash",
+            "gemma-4-31b-it"
+        ]
+        let curated = await AIAdvisorEngine.curateFetchedModels(
+            noisy,
+            for: .gemini,
+            allowOnDeviceRanking: false
+        )
+        let kept = Set(curated.recommended + curated.otherTextModels)
+        #expect(kept.contains("gemini-3.5-flash-lite"))
+        #expect(kept.contains("gemini-3.8-flash"))
+        #expect(kept.contains("gemma-4-31b-it"))
+        #expect(!kept.contains("gemini-nano-banana-3"))
+        #expect(!kept.contains("google/veo-3.1-fast"))
+        #expect(!kept.contains("lyria-4"))
+        #expect(!kept.contains("black-forest-labs/FLUX-2-pro"))
+        #expect(!kept.contains("Bria/remove_background"))
+        #expect(!kept.contains("BAAI/bge-m3"))
+        #expect(!kept.contains("anthropic/claude-opus-5-5"))
+    }
 }
 
 private extension Data {

@@ -96,31 +96,26 @@ public enum AIAdvisorProvider: String, Codable, CaseIterable, Identifiable, Send
                 "gemini-3.5-flash-lite",
                 "gemini-3.5-flash",
                 "gemini-3.8-flash",
-                "gemini-4-hydrogen",
-                "gemini-4-carbon",
-                "gemini-4-neon"
+                "gemini-flash-lite-latest",
+                "gemini-flash-latest",
+                "gemma-4-31b-it"
             ]
         case .openai:
             return [
                 "gpt-6-luna",
                 "gpt-6.1-terra",
-                "gpt-6.2-sol",
-                "gpt-6.3-astra",
-                "gpt-5.6-sol"
+                "gpt-6.2-sol"
             ]
         case .anthropic:
             return [
                 "claude-haiku-5-5",
-                "claude-sonnet-5-6",
-                "claude-opus-5-6",
-                "claude-fable-5-2"
+                "claude-sonnet-5-6"
             ]
         case .perplexity:
             return [
                 "perplexity/auto",
                 "perplexity/glm-5.3",
-                "perplexity/sonar",
-                "perplexity/sonar-pro"
+                "perplexity/sonar"
             ]
         case .openrouter:
             return [
@@ -134,30 +129,28 @@ public enum AIAdvisorProvider: String, Codable, CaseIterable, Identifiable, Send
         case .groq:
             return [
                 "qwen/qwen3.8-27b",
-                "openai/gpt-oss-20b",
-                "openai/gpt-oss-120b"
+                "openai/gpt-oss-20b"
             ]
         case .together:
             return [
                 "deepseek-ai/DeepSeek-V4.1-Flash",
-                "Qwen/Qwen3.8-27B",
                 "Qwen/Qwen3.5-9B",
+                "Qwen/Qwen3.8-27B",
                 "zai-org/GLM-5.3-Flash"
             ]
         case .mistral:
             return [
                 "mistral-small-latest",
-                "mistral-medium-latest",
-                "mistral-large-latest",
                 "ministral-8b-latest",
-                "codestral-latest"
+                "mistral-medium-latest"
             ]
         case .deepinfra:
             return [
                 "deepseek-ai/DeepSeek-V4.1-Flash-1214",
+                "google/gemma-4-26B-A4B-it",
+                "google/gemma-4-31B-it",
                 "Qwen/Qwen4-35B-A3B",
-                "Qwen/Qwen3.5-35B-A3B",
-                "deepseek-ai/DeepSeek-V4-Pro"
+                "meta-llama/Llama-4-Scout-17B-16E-Instruct"
             ]
         case .localOpenAI:
             return [
@@ -401,13 +394,34 @@ public struct AIAdvisorConfiguration: Codable, Sendable, Equatable {
     ) {
         self.provider = provider
         let trimmedModel = model?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
-        self.model = trimmedModel.isEmpty
-            ? provider.defaultModel
-            : AIAdvisorEngine.migratedModelIfRetired(trimmedModel, for: provider)
+        self.model = trimmedModel.isEmpty ? provider.defaultModel : trimmedModel
         let trimmedEndpoint = endpointURLString?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
         self.endpointURLString = trimmedEndpoint.isEmpty
             ? provider.defaultEndpoint
             : AIAdvisorEngine.migratedEndpointIfRetired(trimmedEndpoint, for: provider)
+    }
+}
+
+public struct CuratedAIModelList: Sendable, Equatable {
+    public let recommended: [String]
+    public let otherTextModels: [String]
+    public let rawFetchedCount: Int
+    public let usedAppleIntelligence: Bool
+
+    public init(
+        recommended: [String],
+        otherTextModels: [String],
+        rawFetchedCount: Int,
+        usedAppleIntelligence: Bool
+    ) {
+        self.recommended = recommended
+        self.otherTextModels = otherTextModels
+        self.rawFetchedCount = rawFetchedCount
+        self.usedAppleIntelligence = usedAppleIntelligence
+    }
+
+    public var totalKeptCount: Int {
+        recommended.count + otherTextModels.count
     }
 }
 
@@ -780,8 +794,214 @@ public enum AIAdvisorEngine {
         }
     }
 
-    /// Queries the active provider's live `/models` endpoint (with API key when required)
-    /// so users always see current models enabled on their account.
+    /// Queries the active provider's live `/models` endpoint, removes non-text / image / video /
+    /// audio / embedding / frontier-overkill models, and (when available) uses on-device Apple
+    /// Intelligence to rank the best fast, cost-effective models at the top.
+    public static func fetchCuratedModels(
+        configuration: AIAdvisorConfiguration,
+        apiKey: String?
+    ) async throws -> CuratedAIModelList {
+        let raw = try await fetchAvailableModels(configuration: configuration, apiKey: apiKey)
+        guard configuration.provider != .appleIntelligence else {
+            return CuratedAIModelList(
+                recommended: raw,
+                otherTextModels: [],
+                rawFetchedCount: raw.count,
+                usedAppleIntelligence: false
+            )
+        }
+        return await curateFetchedModels(raw, for: configuration.provider)
+    }
+
+    /// Two-stage model curator:
+    /// 1. Deterministic pre-filter removing image, video, audio, embedding, robotics, and frontier-overkill models.
+    /// 2. Optional on-device Apple Intelligence ranking (strictly intersected with verified input IDs).
+    public static func curateFetchedModels(
+        _ rawModels: [String],
+        for provider: AIAdvisorProvider,
+        allowOnDeviceRanking: Bool = true
+    ) async -> CuratedAIModelList {
+        let filtered = prefilterAdvisorTextModels(rawModels)
+        let heuristic = heuristicPartition(filtered, for: provider)
+
+        guard allowOnDeviceRanking,
+              filtered.count > 2,
+              appleIntelligenceStatus().isAvailable else {
+            return CuratedAIModelList(
+                recommended: heuristic.recommended,
+                otherTextModels: heuristic.others,
+                rawFetchedCount: rawModels.count,
+                usedAppleIntelligence: false
+            )
+        }
+
+        if let aiRanked = await rankWithAppleIntelligence(candidates: filtered) {
+            return CuratedAIModelList(
+                recommended: aiRanked.recommended,
+                otherTextModels: aiRanked.others,
+                rawFetchedCount: rawModels.count,
+                usedAppleIntelligence: true
+            )
+        }
+
+        return CuratedAIModelList(
+            recommended: heuristic.recommended,
+            otherTextModels: heuristic.others,
+            rawFetchedCount: rawModels.count,
+            usedAppleIntelligence: false
+        )
+    }
+
+    /// Deterministic filter stripping image, video, audio, music, embedding, robotics, and heavy frontier models.
+    public static func prefilterAdvisorTextModels(_ rawModels: [String]) -> [String] {
+        let blockedSubstrings = [
+            // Image generation / editing
+            "nano-banana", "-image", "imagen", "flux", "bria/", "seedream", "sdxl",
+            "dall-e", "stable-diffusion", "blur_background", "remove_background",
+            "erase_foreground", "fibo_edit", "/expand",
+            // Video generation
+            "veo-", "/veo", "ltx-", "seedance", "sora", "kling", "runway",
+            // Audio / Music / Speech
+            "lyria", "transcribe", "whisper", "tts", "kokoro", "orpheus", "voxtral",
+            "realtime", "audio", "speech",
+            // Embeddings / Rerankers / Guardrails / OCR / Robotics / Computer-use
+            "embed", "bge-", "e5-", "rerank", "moderation", "guard", "aqa",
+            "robotics", "computer-use", "customtools", "ocr", "antigravity-preview",
+            // Overkill frontier / huge / slow tiers unnecessary for a 3-bullet storage advisor
+            "opus", "astra", "fable", "ultra", "deep-research", "480b", "397b", "405b",
+            "muse-glimmer", "-pro-preview", "-pro-0", "-v4-pro", "gemini-4-neon",
+            "gemini-4-carbon", "gemini-4-argon", "gemini-4-hydrogen", "gemini-4-helium",
+            "gemini-helium", "gemini-pro-latest", "gemini-2.5-pro", "gemini-3.1-pro",
+            "seed-2.0-pro", "seed-2.0-code"
+        ]
+
+        var seen = Set<String>()
+        var kept: [String] = []
+        for id in rawModels {
+            let trimmed = id.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !trimmed.isEmpty, seen.insert(trimmed).inserted else { continue }
+            let lower = trimmed.lowercased()
+            if blockedSubstrings.contains(where: { lower.contains($0) }) {
+                continue
+            }
+            kept.append(trimmed)
+        }
+        return kept
+    }
+
+    private static func heuristicPartition(
+        _ candidates: [String],
+        for provider: AIAdvisorProvider
+    ) -> (recommended: [String], others: [String]) {
+        let preferredHints = [
+            "flash-lite", "flash", "haiku", "luna", "terra", "mini", "small",
+            "ministral", "gemma-4", "qwen3.8", "qwen3.6", "qwen4", "qwen3.5",
+            "llama-4-scout", "gpt-oss-20b", "free", "auto", "sonar"
+        ]
+        let presetSet = Set(provider.suggestedModels.map { $0.lowercased() })
+
+        func score(_ id: String) -> Int {
+            let lower = id.lowercased()
+            var pts = 0
+            if presetSet.contains(lower) { pts += 100 }
+            if lower.contains("flash-lite") || lower.contains("haiku") || lower.contains("luna") || lower.contains("small") {
+                pts += 40
+            } else if lower.contains("flash") || lower.contains("mini") || lower.contains("scout") || lower.contains("20b") {
+                pts += 30
+            }
+            if preferredHints.contains(where: { lower.contains($0) }) { pts += 15 }
+            if lower.contains("preview") || lower.contains("exp") || lower.contains("legacy") || lower.contains("2.5") || lower.contains("3.1") {
+                pts -= 12
+            }
+            return pts
+        }
+
+        let sorted = candidates.sorted { lhs, rhs in
+            let s0 = score(lhs)
+            let s1 = score(rhs)
+            if s0 != s1 { return s0 > s1 }
+            return lhs.localizedStandardCompare(rhs) == .orderedDescending
+        }
+
+        let recCount = min(6, sorted.count)
+        let recommended = Array(sorted.prefix(recCount))
+        let others = Array(sorted.dropFirst(recCount).prefix(24))
+        return (recommended, others)
+    }
+
+    private static func rankWithAppleIntelligence(
+        candidates: [String]
+    ) async -> (recommended: [String], others: [String])? {
+        #if canImport(FoundationModels)
+        let capped = Array(candidates.prefix(40))
+        let candidateSet = Set(capped)
+
+        let instructions = """
+        You curate a dropdown of AI models for a lightweight macOS disk storage advisor that writes short 3-section explanations.
+        From the provided model IDs, pick up to 5 fast, affordable, modern general-purpose text models for RECOMMENDED, and list other suitable general text models under OTHER. Omit any image, video, audio, embedding, or overly expensive frontier models.
+        Reply ONLY in this exact format using verbatim IDs from the list:
+        RECOMMENDED:
+        id1
+        id2
+        OTHER:
+        id3
+        id4
+        """
+        let prompt = "Available model IDs:\n" + capped.joined(separator: "\n")
+
+        do {
+            let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
+            let session = LanguageModelSession(model: model, instructions: instructions)
+            let response = try await session.respond(to: prompt)
+            let text = response.content
+
+            var rec: [String] = []
+            var other: [String] = []
+            var inRecommended = false
+            var inOther = false
+            var seen = Set<String>()
+
+            for rawLine in text.components(separatedBy: .newlines) {
+                let line = rawLine
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+                    .trimmingCharacters(in: CharacterSet(charactersIn: "-*•` "))
+                let upper = line.uppercased()
+                if upper.hasPrefix("RECOMMENDED") {
+                    inRecommended = true
+                    inOther = false
+                    continue
+                }
+                if upper.hasPrefix("OTHER") {
+                    inRecommended = false
+                    inOther = true
+                    continue
+                }
+                guard candidateSet.contains(line), seen.insert(line).inserted else { continue }
+                if inRecommended && rec.count < 6 {
+                    rec.append(line)
+                } else if inOther && other.count < 24 {
+                    other.append(line)
+                }
+            }
+
+            guard !rec.isEmpty else { return nil }
+            // Append any remaining valid candidates not already placed (up to 24 in OTHER)
+            for id in capped where !seen.contains(id) && other.count < 24 {
+                other.append(id)
+            }
+            return (rec, other)
+        } catch {
+            DiagnosticLogger.shared.debug(
+                category: "AIAdvisor",
+                "On-device model curation skipped: \(error.localizedDescription)"
+            )
+            return nil
+        }
+        #else
+        return nil
+        #endif
+    }
+
     public static func fetchAvailableModels(
         configuration: AIAdvisorConfiguration,
         apiKey: String?
@@ -862,13 +1082,9 @@ public enum AIAdvisorEngine {
                 return nil
             }
             let stripped = name.hasPrefix("models/") ? String(name.dropFirst("models/".count)) : name
-            let lower = stripped.lowercased()
-            if lower.contains("tts") || lower.contains("imagen") || lower.contains("embedding") || lower.contains("aqa") {
-                return nil
-            }
             return stripped
         }
-        return Array(Set(ids)).sorted { $0.localizedStandardCompare($1) == .orderedDescending }.prefix(80).map { $0 }
+        return Array(Set(ids)).sorted { $0.localizedStandardCompare($1) == .orderedDescending }
     }
 
     private static func fetchAnthropicModels(apiKey: String) async throws -> [String] {
@@ -911,15 +1127,9 @@ public enum AIAdvisorEngine {
             throw AIAdvisorError.malformedResponse("Unrecognized /models JSON shape.")
         }
 
-        let excludedFragments = ["whisper", "embed", "tts", "kokoro", "dall-e", "moderation", "audio-preview", "guard"]
-        let filtered = entries.compactMap { $0["id"] as? String }.filter { id in
-            let lower = id.lowercased()
-            return !excludedFragments.contains(where: { lower.contains($0) })
-        }
-        return Array(Set(filtered))
+        let ids = entries.compactMap { $0["id"] as? String }
+        return Array(Set(ids))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
-            .prefix(80)
-            .map { $0 }
     }
 
     private static func dispatch(
