@@ -5,6 +5,8 @@ struct AIAdvisorSheet: View {
     @Bindable var model: AppViewModel
     @Environment(\.openSettings) private var openSettings
     @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     @State private var showPayloadPreview = false
     @State private var draftAPIKey = ""
@@ -188,8 +190,9 @@ struct AIAdvisorSheet: View {
                 .keyboardShortcut(.cancelAction)
             }
         }
-        .padding(20)
-        .frame(width: 600, height: 540)
+        .padding(22)
+        .frame(minWidth: 680, idealWidth: 740, minHeight: 620, idealHeight: 680)
+        .environment(\.appTypography, model.typography)
     }
 
     private var setupPromptView: some View {
@@ -307,11 +310,11 @@ struct AIAdvisorSheet: View {
                     options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
                 ) {
                     Text(attributed)
-                        .font(.callout)
+                        .font(type.body)
                         .fixedSize(horizontal: false, vertical: true)
                 } else {
                     Text(trimmed)
-                        .font(.callout)
+                        .font(type.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }

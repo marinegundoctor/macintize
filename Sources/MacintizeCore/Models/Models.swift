@@ -394,6 +394,7 @@ public struct BrewPackage: Identifiable, Hashable, Codable, Sendable {
     public let isCask: Bool
     public let isOutdated: Bool
     public let descriptionText: String
+    public let sizeBytes: Int64
 
     public init(
         name: String,
@@ -401,7 +402,8 @@ public struct BrewPackage: Identifiable, Hashable, Codable, Sendable {
         latestVersion: String? = nil,
         isCask: Bool,
         isOutdated: Bool = false,
-        descriptionText: String = ""
+        descriptionText: String = "",
+        sizeBytes: Int64 = 0
     ) {
         self.id = "\(isCask ? "cask" : "formula"):\(name)"
         self.name = name
@@ -410,6 +412,7 @@ public struct BrewPackage: Identifiable, Hashable, Codable, Sendable {
         self.isCask = isCask
         self.isOutdated = isOutdated
         self.descriptionText = descriptionText
+        self.sizeBytes = sizeBytes
     }
 }
 

@@ -354,8 +354,9 @@ struct SectionHeaderView<Trailing: View>: View {
                     .popover(isPresented: $showHelp, arrowEdge: .bottom) {
                         Text(helpText)
                             .font(type.subtitle)
-                            .padding(12)
-                            .frame(width: 310, alignment: .leading)
+                            .fixedSize(horizontal: false, vertical: true)
+                            .padding(14)
+                            .frame(width: 390, alignment: .leading)
                     }
                 }
                 Text(subtitle)
@@ -373,6 +374,7 @@ struct SectionHeaderView<Trailing: View>: View {
 struct HelpInfoButton: View {
     let text: String
     @State private var showPopover = false
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         Button {
@@ -386,9 +388,10 @@ struct HelpInfoButton: View {
         .help(text)
         .popover(isPresented: $showPopover, arrowEdge: .bottom) {
             Text(text)
-                .font(.caption)
+                .font(type.subtitle)
+                .fixedSize(horizontal: false, vertical: true)
                 .padding(12)
-                .frame(width: 290, alignment: .leading)
+                .frame(width: 320, alignment: .leading)
         }
     }
 }

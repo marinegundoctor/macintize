@@ -498,6 +498,8 @@ private func impactColor(_ level: DevCacheImpactLevel) -> Color {
 private struct DevCacheInfoPopoverButton: View {
     let item: DevCacheItem
     @State private var showPopover = false
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
 
     var body: some View {
         Button {
@@ -512,35 +514,35 @@ private struct DevCacheInfoPopoverButton: View {
             VStack(alignment: .leading, spacing: 10) {
                 HStack(spacing: 8) {
                     Text("\(item.tool) — \(item.name)")
-                        .font(.headline)
+                        .font(type.sectionTitle)
                     Spacer()
                     BadgePill(text: item.impactLevel.rawValue, tint: impactColor(item.impactLevel))
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("What's Inside")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(type.footnote.weight(.semibold))
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     Text(item.contentsSummary)
-                        .font(.caption)
+                        .font(type.subtitle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Impact of Removing")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(type.footnote.weight(.semibold))
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     Text(item.removalImpact)
-                        .font(.caption)
+                        .font(type.subtitle)
                         .fixedSize(horizontal: false, vertical: true)
                 }
 
                 VStack(alignment: .leading, spacing: 3) {
                     Text("Recommendation")
-                        .font(.caption.weight(.semibold))
-                        .foregroundStyle(.secondary)
+                        .font(type.footnote.weight(.semibold))
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     Text(item.recommendation)
-                        .font(.caption)
+                        .font(type.subtitle)
                         .foregroundStyle(item.impactLevel == .caution ? .orange : .primary)
                         .fixedSize(horizontal: false, vertical: true)
                 }
@@ -559,7 +561,7 @@ private struct DevCacheInfoPopoverButton: View {
                 }
             }
             .padding(14)
-            .frame(width: 360)
+            .frame(width: 390)
         }
     }
 }
@@ -846,8 +848,8 @@ struct ReceiptsView: View {
         VStack(spacing: 0) {
             SectionHeaderView(
                 title: "Third-Party Installer Receipts",
-                subtitle: "Reads /private/var/db/receipts to inspect files installed by .pkg installers and optionally forget stale receipts.",
-                helpText: "Forgetting a receipt removes its macOS pkgutil database entry without deleting the installed files themselves."
+                subtitle: "Records saved by macOS whenever you install a .pkg package. View Files to see what an installer placed on your Mac, or Forget stale records from apps you already removed.",
+                helpText: "What are Installer Receipts?\nWhen you run a .pkg installer (such as audio drivers, printer software, or developer tools), macOS saves a tiny receipt listing every file it installed—even after you later uninstall the app.\n\n• Why click Files? It shows the exact locations where that installer placed drivers, helpers, or tools so you can check if leftovers remain.\n• What does Forget do? It deletes ONLY the receipt entry from macOS's database. It does NOT uninstall the app or delete its files, and frees negligible disk space. Use Forget only to tidy up stale records from removed software or when a re-installer mistakenly thinks an older version is still present."
             ) {
                 Button("Refresh") {
                     Task { await model.scanReceipts() }
@@ -872,17 +874,34 @@ struct ReceiptsView: View {
                                 .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         }
                         Spacer()
+                        Button {
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .installerReceipt,
+                                displayName: receipt.packageID,
+                                url: URL(fileURLWithPath: "/private/var/db/receipts/\(receipt.packageID).plist"),
+                                sizeBytes: 0,
+                                isDirectory: false,
+                                ownerOrToolHint: "Version \(receipt.version) · Install location: \(receipt.installLocation)"
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.purple)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Ask AI Advisor what software created this installer receipt")
+
                         Button("Files") {
                             Task {
                                 await model.inspectReceipt(receipt)
                                 showSheet = true
                             }
                         }
-                        .help("List all files recorded by this package receipt")
+                        .help("See every file path placed on your Mac by this .pkg installer")
                         Button("Forget", role: .destructive) {
                             Task { await model.forgetReceipt(receipt) }
                         }
-                        .help("Run `pkgutil --forget` (requires administrator permission)")
+                        .help("Remove only this receipt from macOS's pkgutil database (does NOT delete installed files)")
                     }
                 }
                 .listStyle(.inset)
@@ -916,13 +935,14 @@ struct HomebrewView: View {
     @Bindable var model: AppViewModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTypography) private var type
+    @State private var confirmBatchUninstall = false
 
     var body: some View {
         VStack(spacing: 0) {
             SectionHeaderView(
                 title: "Homebrew Packages & Casks",
-                subtitle: "Manage installed formulae and casks, upgrade outdated packages, clean caches, or schedule daily updates.",
-                helpText: "Uses your local Homebrew installation directly (`brew info --json=v2 --installed`) without shell interpolation."
+                subtitle: "Manage installed formulae and casks with disk usage, batch upgrade or uninstall selected packages, clean caches, or schedule daily updates.",
+                helpText: "Uses your local Homebrew installation directly (`brew info --json=v2 --installed`) without shell interpolation. Sizes measure Cellar folders for formulae and Caskroom + installed .app bundles for casks."
             ) {
                 HStack(spacing: 12) {
                     Toggle("Outdated only", isOn: $model.brewOutdatedOnly)
@@ -944,18 +964,31 @@ struct HomebrewView: View {
                     Task { await model.loadBrewPackages() }
                 }
                 .disabled(model.isLoadingBrew)
-                .help("Reload installed Homebrew packages")
+                .help("Reload installed Homebrew packages and disk sizes")
             }
             Divider()
 
             if HomebrewEngine.brewExecutable() == nil {
                 ContentUnavailableView("Homebrew Not Detected", systemImage: "mug")
             } else if model.isLoadingBrew && model.brewPackages.isEmpty {
-                ProgressView("Loading Homebrew packages…")
+                ProgressView("Loading Homebrew packages and measuring sizes…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
                 List(model.filteredBrewPackages) { pkg in
-                    HStack {
+                    HStack(spacing: 10) {
+                        Toggle("", isOn: Binding(
+                            get: { model.selectedBrewPackageIDs.contains(pkg.id) },
+                            set: { on in
+                                if on {
+                                    model.selectedBrewPackageIDs.insert(pkg.id)
+                                } else {
+                                    model.selectedBrewPackageIDs.remove(pkg.id)
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+                        .disabled(model.isLoadingBrew)
+
                         VStack(alignment: .leading, spacing: 2) {
                             HStack(spacing: 6) {
                                 Text(pkg.name).font(type.rowTitle)
@@ -972,23 +1005,84 @@ struct HomebrewView: View {
                             }
                         }
                         Spacer()
-                        Text(pkg.version)
+                        Text(pkg.sizeBytes > 0 ? Formatting.byteString(pkg.sizeBytes) : "—")
                             .font(type.subtitle.monospacedDigit())
                             .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                            .frame(minWidth: 72, alignment: .trailing)
+                        Text(pkg.version)
+                            .font(type.subtitle.monospacedDigit())
+                            .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            .lineLimit(1)
+                            .frame(minWidth: 68, alignment: .trailing)
                         if pkg.isOutdated {
                             Button("Upgrade") {
                                 Task { await model.upgradeBrewPackage(pkg) }
                             }
+                            .disabled(model.isLoadingBrew)
                             .help("Upgrade \(pkg.name) via Homebrew")
                         }
                         Button("Uninstall", role: .destructive) {
                             Task { await model.uninstallBrewPackage(pkg) }
                         }
+                        .disabled(model.isLoadingBrew)
                         .help("Uninstall \(pkg.name) via Homebrew")
                     }
                 }
                 .listStyle(.inset)
             }
+
+            Divider()
+            HStack(spacing: 10) {
+                Text("\(model.selectedBrewPackageIDs.count) of \(model.filteredBrewPackages.count) selected · \(Formatting.byteString(model.selectedBrewBytes))")
+                    .font(type.body)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                    .lineLimit(1)
+                Spacer()
+                Button("Select All") {
+                    model.selectedBrewPackageIDs = Set(model.filteredBrewPackages.map(\.id))
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(model.filteredBrewPackages.isEmpty || model.selectedBrewPackageIDs.count == model.filteredBrewPackages.count || model.isLoadingBrew)
+
+                Button("Select None") {
+                    model.selectedBrewPackageIDs.removeAll()
+                }
+                .buttonStyle(.bordered)
+                .fixedSize()
+                .disabled(model.selectedBrewPackageIDs.isEmpty || model.isLoadingBrew)
+
+                if !model.selectedBrewOutdatedPackages.isEmpty {
+                    Button("Upgrade Selected (\(model.selectedBrewOutdatedPackages.count))") {
+                        Task { await model.upgradeSelectedBrewPackages() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .fixedSize()
+                    .disabled(model.isLoadingBrew)
+                }
+
+                Button("Uninstall Selected (\(model.selectedBrewPackageIDs.count))", role: .destructive) {
+                    confirmBatchUninstall = true
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .fixedSize()
+                .disabled(model.selectedBrewPackageIDs.isEmpty || model.isLoadingBrew)
+                .help("Uninstall all checked Homebrew packages and casks")
+            }
+            .padding(14)
+        }
+        .confirmationDialog(
+            "Uninstall \(model.selectedBrewPackageIDs.count) Homebrew package(s) (\(Formatting.byteString(model.selectedBrewBytes)))?",
+            isPresented: $confirmBatchUninstall,
+            titleVisibility: .visible
+        ) {
+            Button("Uninstall Selected", role: .destructive) {
+                Task { await model.uninstallSelectedBrewPackages() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Runs `brew uninstall` on all checked formulae and casks. Formulae removed via Homebrew are uninstalled directly (not moved to macOS Trash).")
         }
         .task {
             if model.brewPackages.isEmpty {

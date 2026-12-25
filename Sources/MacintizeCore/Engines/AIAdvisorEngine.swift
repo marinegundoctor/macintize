@@ -282,6 +282,7 @@ public enum AIAdvisorSubjectKind: String, Codable, Sendable {
     case diskSpaceItem = "Disk Space Item"
     case orphanItem = "Orphaned Library Item"
     case launchService = "Launch Agent / Daemon"
+    case installerReceipt = "Installer Receipt (.pkg)"
     case relatedAppArtifact = "Application Support / Related File"
 }
 

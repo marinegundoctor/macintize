@@ -30,13 +30,13 @@ struct WhatsNewSheet: View {
                     icon: "sparkles",
                     color: .purple,
                     title: "Fixed On-Device AI & Expanded to 12 Providers",
-                    description: "Resolved Apple Intelligence guardrail false positives with permissive transforms and clean summaries. Updated Gemini (3.5/3.8/4), OpenAI (GPT-6), Claude (5.x), Perplexity Orchestrator, and DeepInfra—plus first-class OpenRouter, Groq, Together AI, Mistral AI, live Fetch Models, and clickable API-key portal links."
+                    description: "Resolved Apple Intelligence guardrail false positives with permissive transforms and clean summaries. Updated Gemini (3.5/3.8/4), OpenAI (GPT-6), Claude (5.x), Perplexity Orchestrator, and DeepInfra—plus first-class OpenRouter, Groq, Together AI, Mistral AI, live Fetch Models, clickable API-key links, Installer Receipts support, and a larger AI modal."
                 )
                 highlightRow(
                     icon: "textformat.size",
                     color: .blue,
-                    title: "Light Mode Contrast & Text Size Slider",
-                    description: "Darkened subtle text and card edges in Light Mode (leaving Dark Mode unchanged), slightly bumped base readability across lists, and added a bounded Text Size slider in Settings → General → Appearance."
+                    title: "Light Mode Contrast, Settings Tab & Text Size Slider",
+                    description: "Darkened subtle text and card edges in Light Mode, added Settings directly in the sidebar (with a resizable ⌘, window), added Homebrew multi-select with package disk sizes, and extended the Text Size slider to Settings, info popovers, and AI responses."
                 )
                 highlightRow(
                     icon: "questionmark.circle.fill",

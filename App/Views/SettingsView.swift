@@ -6,12 +6,15 @@ struct SettingsView: View {
     @Bindable var model: AppViewModel
     var embeddedInMainWindow: Bool = false
 
+    @Environment(\.colorScheme) private var colorScheme
     @State private var draftAPIKey = ""
     @State private var draftModel = ""
     @State private var draftEndpoint = ""
     @State private var hasStoredKey = false
     @State private var keyStatusMessage: String?
     @State private var keyStatusIsError = false
+
+    private var type: AppTypography { model.typography }
 
     private var appleStatus: AppleIntelligenceStatus {
         AIAdvisorEngine.appleIntelligenceStatus()
@@ -85,7 +88,7 @@ struct SettingsView: View {
                         }
                     }
                     Text(model.sensitivity.summary)
-                        .font(.caption)
+                        .font(type.subtitle)
                         .foregroundStyle(.secondary)
                 }
 
@@ -102,7 +105,7 @@ struct SettingsView: View {
                                     model.setTextSizeStep(.standard)
                                 }
                                 .buttonStyle(.borderless)
-                                .font(.caption)
+                                .font(type.subtitle)
                             }
                         }
                         HStack(spacing: 8) {
@@ -127,7 +130,7 @@ struct SettingsView: View {
                                 .foregroundStyle(.secondary)
                         }
                         Text("Adjusts text legibility across Summary, Applications, caches, and maintenance lists without crowding disk charts.")
-                            .font(.caption2)
+                            .font(type.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -140,14 +143,14 @@ struct SettingsView: View {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Current version: v\(MacintizeConstants.version)")
-                                .font(.caption)
+                                .font(type.subtitle)
                             if let last = model.lastUpdateCheckDate {
                                 Text("Last checked \(last.formatted(date: .abbreviated, time: .shortened))")
-                                    .font(.caption2)
+                                    .font(type.footnote)
                                     .foregroundStyle(.secondary)
                             } else {
                                 Text("Queries GitHub Releases only when opted in or checked manually. Never auto-downloads.")
-                                    .font(.caption2)
+                                    .font(type.footnote)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -189,7 +192,7 @@ struct SettingsView: View {
                             Text(model.doctorReport?.cliSymlinkInstalled == true
                                  ? "Installed at \(MacintizeConstants.cliSymlinkPath)"
                                  : "Links \(MacintizeConstants.cliSymlinkPath) to the bundled CLI.")
-                                .font(.caption)
+                                .font(type.subtitle)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -216,6 +219,7 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .font(type.body)
     }
 
     private var aiAdvisorTab: some View {
@@ -226,7 +230,7 @@ struct SettingsView: View {
                         set: { model.setAIAdvisorEnabled($0) }
                     ))
                     Text("Strictly on-demand and read-only. Never reads file contents, automatically redacts /Users/<you> to ~, and stores API keys exclusively in your local macOS Keychain.")
-                        .font(.caption)
+                        .font(type.subtitle)
                         .foregroundStyle(.secondary)
                 }
 
@@ -251,11 +255,11 @@ struct SettingsView: View {
                             switch appleStatus {
                             case .available:
                                 Text("Available on this Mac — runs 100% locally via FoundationModels.")
-                                    .font(.caption)
+                                    .font(type.subtitle)
                                     .foregroundStyle(.secondary)
                             case let .unavailable(reason):
                                 Text(reason)
-                                    .font(.caption)
+                                    .font(type.subtitle)
                                     .foregroundStyle(.secondary)
                             }
                         }
@@ -303,7 +307,7 @@ struct SettingsView: View {
 
                         if let fetchMsg = model.aiFetchModelsMessage {
                             Text(fetchMsg)
-                                .font(.caption2)
+                                .font(type.footnote)
                                 .foregroundStyle(model.aiFetchModelsSucceeded == true ? .green : .orange)
                         }
 
@@ -339,7 +343,7 @@ struct SettingsView: View {
 
                     if let note = model.aiAdvisorProvider.apiKeyHelpNote {
                         Text(note)
-                            .font(.caption2)
+                            .font(type.footnote)
                             .foregroundStyle(.secondary)
                     }
                 }
@@ -364,18 +368,18 @@ struct SettingsView: View {
 
                         HStack(spacing: 6) {
                             Image(systemName: hasStoredKey ? "checkmark.shield.fill" : "key")
-                                .font(.caption)
+                                .font(type.subtitle)
                                 .foregroundStyle(hasStoredKey ? .green : .secondary)
                             Text(hasStoredKey
                                  ? "Stored securely in local macOS Keychain for \(model.aiAdvisorProvider.shortName)."
                                  : "No key stored for \(model.aiAdvisorProvider.shortName).")
-                                .font(.caption)
+                                .font(type.subtitle)
                                 .foregroundStyle(.secondary)
                         }
 
                         if let keyStatusMessage {
                             Text(keyStatusMessage)
-                                .font(.caption)
+                                .font(type.subtitle)
                                 .foregroundStyle(keyStatusIsError ? .red : .green)
                         }
                     }
@@ -392,7 +396,7 @@ struct SettingsView: View {
 
                         if let status = model.aiTestConnectionStatus {
                             Text(status)
-                                .font(.caption)
+                                .font(type.subtitle)
                                 .foregroundStyle(model.aiTestConnectionSucceeded == true ? .green : .red)
                                 .lineLimit(2)
                         }
@@ -400,6 +404,7 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .font(type.body)
             .onAppear {
                 syncAIEditorFields(for: model.aiAdvisorProvider)
             }
@@ -433,7 +438,7 @@ struct SettingsView: View {
                             .multilineTextAlignment(.trailing)
                     }
                     Text("macintize performs user-writable removals without elevation. Protected items use a structured manifest with no raw shell interpolation.")
-                        .font(.caption)
+                        .font(type.subtitle)
                         .foregroundStyle(.secondary)
                 }
                 Section("Diagnostics & Activity Log") {
@@ -447,7 +452,7 @@ struct SettingsView: View {
                     }
                     HStack {
                         Text("Logs actions, warnings, errors, and unclean exits locally in ~/Library/Logs/macintize/macintize.log.")
-                            .font(.caption2)
+                            .font(type.footnote)
                             .foregroundStyle(.secondary)
                         Spacer()
                         Button("View Log…") {
@@ -458,6 +463,7 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
+            .font(type.body)
     }
 
     private var aboutTab: some View {
@@ -467,15 +473,16 @@ struct SettingsView: View {
                     .resizable()
                     .frame(width: 72, height: 72)
                 Text("macintize")
-                    .font(.title2.weight(.semibold))
+                    .font(type.cardValue)
                 Text("Version \(MacintizeConstants.version) · \(MacintizeConstants.bundleID)")
-                    .font(.caption)
-                    .foregroundStyle(.secondary)
+                    .font(type.subtitle)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
                 Text("Clean-room Swift 6 macOS app cleaner and maintenance utility.\nLicensed under the MIT License.")
-                    .font(.callout)
+                    .font(type.body)
                     .multilineTextAlignment(.center)
-                    .foregroundStyle(.secondary)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
                 Link("GitHub Repository", destination: MacintizeConstants.repositoryURL)
+                    .font(type.body)
             }
             .frame(maxWidth: .infinity)
             .padding(24)

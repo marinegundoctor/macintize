@@ -323,6 +323,7 @@ final class AppViewModel {
 
     // Homebrew
     var brewPackages: [BrewPackage] = []
+    var selectedBrewPackageIDs: Set<String> = []
     var brewOutdatedOnly = false
     var isLoadingBrew = false
     var brewAutoUpdateEnabled = false
@@ -644,6 +645,18 @@ final class AppViewModel {
 
     var filteredBrewPackages: [BrewPackage] {
         brewOutdatedOnly ? brewPackages.filter(\.isOutdated) : brewPackages
+    }
+
+    var selectedBrewPackages: [BrewPackage] {
+        brewPackages.filter { selectedBrewPackageIDs.contains($0.id) }
+    }
+
+    var selectedBrewOutdatedPackages: [BrewPackage] {
+        selectedBrewPackages.filter(\.isOutdated)
+    }
+
+    var selectedBrewBytes: Int64 {
+        selectedBrewPackages.reduce(0) { $0 + $1.sizeBytes }
     }
 
     var selectedArtifactsSize: Int64 {
@@ -1590,7 +1603,57 @@ final class AppViewModel {
         isLoadingBrew = true
         defer { isLoadingBrew = false }
         brewPackages = await HomebrewEngine.listInstalledPackages()
+        selectedBrewPackageIDs = selectedBrewPackageIDs.intersection(Set(brewPackages.map(\.id)))
         brewAutoUpdateEnabled = HomebrewEngine.isAutoUpdateEnabled()
+    }
+
+    func upgradeSelectedBrewPackages() async {
+        let targets = selectedBrewOutdatedPackages
+        guard !targets.isEmpty else { return }
+        isLoadingBrew = true
+        defer { isLoadingBrew = false }
+        do {
+            let result = try await HomebrewEngine.upgrade(targets)
+            DiagnosticLogger.shared.action(category: "Homebrew", "Upgraded \(targets.count) selected package(s).")
+            setStatus(
+                result.succeeded ? "Upgraded \(targets.count) Homebrew package(s)." : result.stderr,
+                isError: !result.succeeded,
+                section: .homebrew
+            )
+            selectedBrewPackageIDs.removeAll()
+            await loadBrewPackages()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
+        }
+    }
+
+    func uninstallSelectedBrewPackages() async {
+        let targets = selectedBrewPackages
+        guard !targets.isEmpty else { return }
+        let estimatedBytes = targets.reduce(Int64(0)) { $0 + $1.sizeBytes }
+        isLoadingBrew = true
+        defer { isLoadingBrew = false }
+        do {
+            let result = try await HomebrewEngine.uninstall(targets)
+            if result.succeeded && estimatedBytes > 0 {
+                recordSavings(
+                    kind: .homebrewCleanup,
+                    label: "Homebrew (\(targets.count) packages)",
+                    itemCount: targets.count,
+                    bytesSaved: estimatedBytes
+                )
+            }
+            DiagnosticLogger.shared.action(category: "Homebrew", "Uninstalled \(targets.count) selected package(s) (\(Formatting.byteString(estimatedBytes))).")
+            setStatus(
+                result.succeeded ? "Uninstalled \(targets.count) Homebrew package(s)." : result.stderr,
+                isError: !result.succeeded,
+                section: .homebrew
+            )
+            selectedBrewPackageIDs.removeAll()
+            await loadBrewPackages()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
+        }
     }
 
     func upgradeBrewPackage(_ pkg: BrewPackage) async {
