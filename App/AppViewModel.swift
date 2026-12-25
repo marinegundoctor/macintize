@@ -16,6 +16,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case receipts = "Installer Receipts"
     case homebrew = "Homebrew"
     case undoHistory = "Undo History"
+    case settings = "Settings"
 
     var id: String { rawValue }
 
@@ -31,6 +32,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .receipts: return "shippingbox"
         case .homebrew: return "mug"
         case .undoHistory: return "arrow.uturn.backward.circle"
+        case .settings: return "gearshape"
         }
     }
 }
@@ -695,7 +697,7 @@ final class AppViewModel {
             selectedSection = .statistics
         case .openAIAdvisor:
             selectedSettingsTab = .aiAdvisor
-            openSettings()
+            selectedSection = .settings
         case .checkForUpdates:
             Task { await checkForUpdates(manual: true) }
         case .customURL:

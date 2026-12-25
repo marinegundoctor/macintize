@@ -4,6 +4,7 @@ import SwiftUI
 
 struct SettingsView: View {
     @Bindable var model: AppViewModel
+    var embeddedInMainWindow: Bool = false
 
     @State private var draftAPIKey = ""
     @State private var draftModel = ""
@@ -17,8 +18,66 @@ struct SettingsView: View {
     }
 
     var body: some View {
-        TabView(selection: $model.selectedSettingsTab) {
-            Form {
+        Group {
+            if embeddedInMainWindow {
+                VStack(spacing: 0) {
+                    SectionHeaderView(
+                        title: "Settings",
+                        subtitle: "Configure scanning, appearance, updates, AI Storage Advisor, security, and integrations.",
+                        helpText: "All preferences are stored locally on your Mac. BYOK AI API keys are saved exclusively in your local macOS Keychain."
+                    ) {
+                        Picker("", selection: $model.selectedSettingsTab) {
+                            Text("General").tag(SettingsTab.general)
+                            Text("AI Advisor").tag(SettingsTab.aiAdvisor)
+                            Text("Security").tag(SettingsTab.security)
+                            Text("About").tag(SettingsTab.about)
+                        }
+                        .pickerStyle(.segmented)
+                        .labelsHidden()
+                        .frame(width: 340)
+                    }
+                    Divider()
+
+                    Group {
+                        switch model.selectedSettingsTab {
+                        case .general:
+                            generalTab
+                        case .aiAdvisor:
+                            aiAdvisorTab
+                        case .security:
+                            securityTab
+                        case .about:
+                            aboutTab
+                        }
+                    }
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+                }
+            } else {
+                TabView(selection: $model.selectedSettingsTab) {
+                    generalTab
+                        .tabItem { Label("General", systemImage: "gear") }
+                        .tag(SettingsTab.general)
+                    aiAdvisorTab
+                        .tabItem { Label("AI Advisor", systemImage: "sparkles") }
+                        .tag(SettingsTab.aiAdvisor)
+                    securityTab
+                        .tabItem { Label("Security", systemImage: "lock.shield") }
+                        .tag(SettingsTab.security)
+                    aboutTab
+                        .tabItem { Label("About", systemImage: "info.circle") }
+                        .tag(SettingsTab.about)
+                }
+                .frame(minWidth: 620, idealWidth: 700, maxWidth: .infinity, minHeight: 540, idealHeight: 680, maxHeight: .infinity)
+            }
+        }
+        .environment(\.appTypography, model.typography)
+        .task {
+            await model.refreshDoctor()
+        }
+    }
+
+    private var generalTab: some View {
+        Form {
                 Section("Scanning") {
                     Picker("Default Match Mode", selection: $model.sensitivity) {
                         ForEach(ScanSensitivity.allCases) { s in
@@ -157,10 +216,10 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .tabItem { Label("General", systemImage: "gear") }
-            .tag(SettingsTab.general)
+    }
 
-            Form {
+    private var aiAdvisorTab: some View {
+        Form {
                 Section("AI Storage Advisor (Opt-In)") {
                     Toggle("Enable Ask AI buttons across macintize", isOn: Binding(
                         get: { model.aiAdvisorEnabled },
@@ -341,13 +400,13 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .tabItem { Label("AI Advisor", systemImage: "sparkles") }
-            .tag(SettingsTab.aiAdvisor)
             .onAppear {
                 syncAIEditorFields(for: model.aiAdvisorProvider)
             }
+    }
 
-            Form {
+    private var securityTab: some View {
+        Form {
                 Section("Permissions") {
                     LabeledContent("Full Disk Access") {
                         Text(model.doctorReport?.hasFullDiskAccess == true ? "Granted" : "Not Granted")
@@ -399,9 +458,10 @@ struct SettingsView: View {
                 }
             }
             .formStyle(.grouped)
-            .tabItem { Label("Security", systemImage: "lock.shield") }
-            .tag(SettingsTab.security)
+    }
 
+    private var aboutTab: some View {
+        ScrollView {
             VStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
@@ -417,14 +477,8 @@ struct SettingsView: View {
                     .foregroundStyle(.secondary)
                 Link("GitHub Repository", destination: MacintizeConstants.repositoryURL)
             }
+            .frame(maxWidth: .infinity)
             .padding(24)
-            .tabItem { Label("About", systemImage: "info.circle") }
-            .tag(SettingsTab.about)
-        }
-        .frame(width: 610, height: 550)
-        .environment(\.appTypography, model.typography)
-        .task {
-            await model.refreshDoctor()
         }
     }
 

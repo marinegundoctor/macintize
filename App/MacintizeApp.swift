@@ -63,6 +63,8 @@ struct MacintizeApp: App {
                     .keyboardShortcut("9", modifiers: .command)
                 Button("Undo History") { model.selectedSection = .undoHistory }
                     .keyboardShortcut("0", modifiers: .command)
+                Divider()
+                Button("Settings") { model.selectedSection = .settings }
             }
             CommandGroup(replacing: .help) {
                 Button("macintize Help") {
@@ -96,8 +98,9 @@ struct MacintizeApp: App {
         }
 
         Settings {
-            SettingsView(model: model)
+            SettingsView(model: model, embeddedInMainWindow: false)
         }
+        .windowResizability(.contentMinSize)
     }
 }
 

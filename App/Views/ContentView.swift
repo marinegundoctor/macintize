@@ -84,7 +84,7 @@ struct ContentView: View {
                         Divider()
                         Button("Configure in Settings…") {
                             model.selectedSettingsTab = .general
-                            openSettings()
+                            model.selectedSection = .settings
                         }
                     }
 
@@ -230,6 +230,8 @@ struct ContentView: View {
                         UndoHistoryView(model: model)
                     case .statistics:
                         StatisticsView(model: model)
+                    case .settings:
+                        SettingsView(model: model, embeddedInMainWindow: true)
                     }
                 }
                 .frame(maxWidth: .infinity, maxHeight: .infinity)
