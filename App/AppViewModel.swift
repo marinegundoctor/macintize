@@ -210,6 +210,8 @@ final class AppViewModel {
     @ObservationIgnored private let sidebarIconCustomURLKey = "macintize.sidebarIconCustomURL"
     @ObservationIgnored private let aiAdvisorEnabledKey = "macintize.aiAdvisorEnabled"
     @ObservationIgnored private let aiAdvisorProviderKey = "macintize.aiAdvisorProvider"
+    @ObservationIgnored private let aiAdvisorFallbackProviderKey = "macintize.aiAdvisorFallbackProvider"
+    @ObservationIgnored private let aiAdvisorAutoFallbackKey = "macintize.aiAdvisorAutoFallback"
     @ObservationIgnored private let textSizeStepKey = "macintize.textSizeStep"
 
     var selectedSection: SidebarSection = .statistics
@@ -261,11 +263,20 @@ final class AppViewModel {
         }
         return AIAdvisorEngine.appleIntelligenceStatus().isAvailable ? .appleIntelligence : .gemini
     }()
+    var aiFallbackProvider: AIAdvisorProvider? = {
+        if let raw = UserDefaults.standard.string(forKey: "macintize.aiAdvisorFallbackProvider") {
+            if raw == "none" { return nil }
+            return AIAdvisorProvider(rawValue: raw)
+        }
+        return AIAdvisorEngine.appleIntelligenceStatus().isAvailable ? .appleIntelligence : nil
+    }()
+    var aiAutoFallbackOnError: Bool = UserDefaults.standard.bool(forKey: "macintize.aiAdvisorAutoFallback")
     var activeAIContext: AIAdvisorItemContext?
     var showAIAdvisorSheet = false
     var isRunningAIAdvisor = false
     var currentAIResponse: AIAdvisorResponse?
     var currentAIError: String?
+    var currentAIUsedFallbackNote: String?
     var aiResponseCache: [String: AIAdvisorResponse] = [:]
     var isTestingAIConnection = false
     var aiTestConnectionStatus: String?
@@ -827,6 +838,24 @@ final class AppViewModel {
         aiFetchModelsSucceeded = nil
     }
 
+    func setAIFallbackProvider(_ provider: AIAdvisorProvider?) {
+        aiFallbackProvider = provider
+        UserDefaults.standard.set(provider?.rawValue ?? "none", forKey: aiAdvisorFallbackProviderKey)
+    }
+
+    func setAIAutoFallbackOnError(_ enabled: Bool) {
+        aiAutoFallbackOnError = enabled
+        UserDefaults.standard.set(enabled, forKey: aiAdvisorAutoFallbackKey)
+    }
+
+    var effectiveAIFallbackProvider: AIAdvisorProvider? {
+        guard let fallback = aiFallbackProvider, fallback != aiAdvisorProvider else { return nil }
+        if fallback == .appleIntelligence && !AIAdvisorEngine.appleIntelligenceStatus().isAvailable {
+            return nil
+        }
+        return fallback
+    }
+
     func aiModel(for provider: AIAdvisorProvider) -> String {
         let key = "macintize.aiAdvisorModel.\(provider.rawValue)"
         let stored = UserDefaults.standard.string(forKey: key)?
@@ -937,11 +966,13 @@ final class AppViewModel {
         if !forceRefresh, let cached = aiResponseCache[cacheKey] {
             currentAIResponse = cached
             currentAIError = nil
+            currentAIUsedFallbackNote = nil
             return
         }
 
         isRunningAIAdvisor = true
         currentAIError = nil
+        currentAIUsedFallbackNote = nil
         defer { isRunningAIAdvisor = false }
 
         let apiKey = config.provider.requiresAPIKey ? AIKeychainStore.loadAPIKey(for: config.provider) : nil
@@ -956,8 +987,64 @@ final class AppViewModel {
                 currentAIResponse = response
             }
         } catch {
+            if aiAutoFallbackOnError, let fallback = effectiveAIFallbackProvider {
+                let fallbackConfig = AIAdvisorConfiguration(
+                    provider: fallback,
+                    model: aiModel(for: fallback),
+                    endpointURLString: aiEndpoint(for: fallback)
+                )
+                let fallbackKey = fallback.requiresAPIKey ? AIKeychainStore.loadAPIKey(for: fallback) : nil
+                do {
+                    let fallbackResponse = try await AIAdvisorEngine.analyze(
+                        context: context,
+                        configuration: fallbackConfig,
+                        apiKey: fallbackKey
+                    )
+                    if activeAIContext?.id == context.id {
+                        currentAIResponse = fallbackResponse
+                        currentAIError = nil
+                        currentAIUsedFallbackNote = "\(config.provider.shortName) was unavailable — answered via fallback (\(fallback.displayName))."
+                    }
+                    return
+                } catch {
+                    // Fall through to report primary error clearly.
+                }
+            }
             if activeAIContext?.id == context.id {
                 currentAIError = error.localizedDescription
+            }
+        }
+    }
+
+    func runAIAdvisorWithFallback() async {
+        guard let context = activeAIContext, let fallback = effectiveAIFallbackProvider else { return }
+        let fallbackConfig = AIAdvisorConfiguration(
+            provider: fallback,
+            model: aiModel(for: fallback),
+            endpointURLString: aiEndpoint(for: fallback)
+        )
+        let cacheKey = "\(fallbackConfig.provider.rawValue):\(fallbackConfig.model):\(context.id)"
+
+        isRunningAIAdvisor = true
+        currentAIError = nil
+        currentAIUsedFallbackNote = nil
+        defer { isRunningAIAdvisor = false }
+
+        let fallbackKey = fallback.requiresAPIKey ? AIKeychainStore.loadAPIKey(for: fallback) : nil
+        do {
+            let response = try await AIAdvisorEngine.analyze(
+                context: context,
+                configuration: fallbackConfig,
+                apiKey: fallbackKey
+            )
+            aiResponseCache[cacheKey] = response
+            if activeAIContext?.id == context.id {
+                currentAIResponse = response
+                currentAIUsedFallbackNote = "Answered via fallback: \(fallback.displayName)."
+            }
+        } catch {
+            if activeAIContext?.id == context.id {
+                currentAIError = "Fallback (\(fallback.displayName)) failed: \(error.localizedDescription)"
             }
         }
     }

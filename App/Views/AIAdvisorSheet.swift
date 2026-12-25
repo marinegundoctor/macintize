@@ -115,6 +115,20 @@ struct AIAdvisorSheet: View {
                 } else if let response = model.currentAIResponse {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
+                            if let fallbackNote = model.currentAIUsedFallbackNote {
+                                HStack(spacing: 6) {
+                                    Image(systemName: "arrow.triangle.branch")
+                                        .font(.caption)
+                                        .foregroundStyle(.orange)
+                                    Text(fallbackNote)
+                                        .font(type.footnote)
+                                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                }
+                                .padding(8)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 7).fill(Color.orange.opacity(0.10)))
+                            }
+
                             renderedMarkdown(response.analysisMarkdown)
                                 .textSelection(.enabled)
                                 .frame(maxWidth: .infinity, alignment: .leading)
@@ -133,29 +147,45 @@ struct AIAdvisorSheet: View {
                     }
                     .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.03)))
                 } else if let err = model.currentAIError {
-                    VStack(alignment: .leading, spacing: 10) {
-                        Label("Could not get analysis", systemImage: "exclamationmark.triangle.fill")
-                            .font(.callout.weight(.semibold))
-                            .foregroundStyle(.orange)
-                        Text(err)
-                            .font(.callout)
-                            .foregroundStyle(.secondary)
-                            .textSelection(.enabled)
-                        HStack {
-                            Button("Retry") {
-                                Task { await model.runAIAdvisorAnalysis(forceRefresh: true) }
+                    ScrollView {
+                        VStack(alignment: .leading, spacing: 12) {
+                            Label("Could not get analysis", systemImage: "exclamationmark.triangle.fill")
+                                .font(type.rowTitle)
+                                .foregroundStyle(.orange)
+                            Text(err)
+                                .font(type.body)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                            HStack(spacing: 8) {
+                                Button("Retry") {
+                                    Task { await model.runAIAdvisorAnalysis(forceRefresh: true) }
+                                }
+                                .buttonStyle(.borderedProminent)
+
+                                if let fallback = model.effectiveAIFallbackProvider {
+                                    Button {
+                                        Task { await model.runAIAdvisorWithFallback() }
+                                    } label: {
+                                        Label("Retry with \(fallback.shortName)", systemImage: "arrow.triangle.branch")
+                                    }
+                                    .buttonStyle(.bordered)
+                                    .tint(.purple)
+                                    .help("Run this analysis using your configured fallback provider (\(fallback.displayName))")
+                                }
+
+                                Button("Open AI Settings…") {
+                                    model.selectedSettingsTab = .aiAdvisor
+                                    model.selectedSection = .settings
+                                    dismiss()
+                                }
+                                .buttonStyle(.bordered)
                             }
-                            .buttonStyle(.borderedProminent)
-                            Button("Open AI Settings…") {
-                                model.selectedSettingsTab = .aiAdvisor
-                                model.selectedSection = .settings
-                                dismiss()
-                            }
-                            .buttonStyle(.bordered)
                         }
+                        .padding(14)
+                        .frame(maxWidth: .infinity, alignment: .topLeading)
                     }
-                    .padding(14)
-                    .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .topLeading)
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VStack(spacing: 10) {
                         Text("Ready to analyze metadata for this item.")

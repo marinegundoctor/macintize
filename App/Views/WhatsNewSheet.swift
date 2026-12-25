@@ -28,19 +28,19 @@ struct WhatsNewSheet: View {
 
             Divider()
 
-            ScrollView {
+            ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 14) {
                     highlightRow(
                         icon: "sparkles",
                         color: .purple,
-                        title: "Fixed On-Device AI & Expanded to 12 Providers",
-                        description: "Resolved Apple Intelligence guardrail false positives with permissive transforms and clean summaries. Updated Gemini (3.5/3.8/4), OpenAI (GPT-6), Claude (5.x), Perplexity Orchestrator, and DeepInfra—plus first-class OpenRouter, Groq, Together AI, Mistral AI, live Fetch Models, clickable API-key links, Installer Receipts support, and a larger AI modal."
+                        title: "AI Storage Advisor — 12 Providers & Smart Fallback",
+                        description: "Uses on-device Apple Intelligence (fixed guardrails) or your own Keychain-stored API key across Gemini (3.5/3.8/4), OpenAI (GPT-6), Claude (5.x), Perplexity Orchestrator, OpenRouter, Groq, Together AI, Mistral, DeepInfra, and local Ollama/LM Studio/MLX—with live Fetch Models, plain-English error messages, and 1-click fallback."
                     )
                     highlightRow(
                         icon: "textformat.size",
                         color: .blue,
-                        title: "Light Mode Contrast, Settings Tab & Text Size Slider",
-                        description: "Darkened subtle text and card edges in Light Mode, added Settings directly in the sidebar (with a resizable ⌘, window), added Homebrew multi-select with package disk sizes, app Installed / Updated / Last Used dates, and extended the Text Size slider to Settings, info popovers, and AI responses."
+                        title: "Settings Tab, Light Mode Contrast & Text Size Slider",
+                        description: "Added Settings right in the sidebar (plus a resizable ⌘, window), darkened Light Mode contrast, added Homebrew multi-select with disk sizes, app Installed / Updated / Last Used dates, and extended Text Size scaling to Settings, info popovers, and AI responses."
                     )
                     highlightRow(
                         icon: "questionmark.circle.fill",
@@ -56,9 +56,9 @@ struct WhatsNewSheet: View {
                     )
                 }
                 .padding(.vertical, 2)
-                .padding(.trailing, 6)
+                .padding(.trailing, 8)
             }
-            .frame(maxWidth: .infinity, maxHeight: .infinity)
+            .layoutPriority(1)
 
             Divider()
 
@@ -74,7 +74,7 @@ struct WhatsNewSheet: View {
             }
         }
         .padding(22)
-        .frame(minWidth: 600, idealWidth: 650, minHeight: 540, idealHeight: 610)
+        .frame(width: 660, height: 560)
         .environment(\.appTypography, model.typography)
     }
 

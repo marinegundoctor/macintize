@@ -453,13 +453,23 @@ public enum AIAdvisorError: LocalizedError, Sendable {
         case let .invalidEndpoint(raw):
             return "Invalid endpoint URL: '\(raw)'."
         case let .httpStatus(code, detail):
-            if code == 401 || code == 403 {
-                return "Authentication failed (HTTP \(code)). Check your API key in Settings → AI Advisor."
+            let suffix = detail.isEmpty ? "" : "\n\nProvider detail: \(detail)"
+            switch code {
+            case 401, 403:
+                return "Authentication Failed (HTTP \(code)) — check your API key or account permissions in Settings → AI Advisor.\(suffix)"
+            case 404:
+                return "Model Not Found (HTTP 404) — this model ID may be retired or unavailable on your account. Open Settings → AI Advisor and click Fetch Models.\(suffix)"
+            case 429:
+                return "Rate Limit or Quota Exceeded (HTTP 429) — too many requests or free-tier quota reached. Wait a moment or retry with your fallback provider.\(suffix)"
+            case 500:
+                return "Provider Server Error (HTTP 500) — the AI provider hit an internal error. Try again or use your fallback provider.\(suffix)"
+            case 502, 504:
+                return "Temporary Gateway Timeout (HTTP \(code)) — the AI provider took too long to respond. Retry or use your fallback provider.\(suffix)"
+            case 503:
+                return "Service Unavailable (HTTP 503) — this model is temporarily overloaded or experiencing high demand. Try again shortly or retry with your fallback provider.\(suffix)"
+            default:
+                return detail.isEmpty ? "Provider returned HTTP \(code)." : "Provider returned HTTP \(code): \(detail)"
             }
-            if code == 429 {
-                return "Rate limit reached (HTTP 429). Wait a moment and try again."
-            }
-            return detail.isEmpty ? "Provider returned HTTP \(code)." : "Provider returned HTTP \(code): \(detail)"
         case .emptyResponse:
             return "The AI provider returned an empty response."
         case let .malformedResponse(reason):
@@ -695,7 +705,12 @@ public enum AIAdvisorEngine {
             "Analyze '\(context.displayName)' via \(configuration.provider.shortName) (\(configuration.model))."
         )
         do {
-            let maxTokens: Int = (configuration.provider == .openai) ? 1_500 : 1_100
+            let maxTokens: Int
+            switch configuration.provider {
+            case .gemini: maxTokens = 4_096
+            case .openai: maxTokens = 2_048
+            default: maxTokens = 1_100
+            }
             let rawReply = try await dispatch(
                 system: prompts.system,
                 user: prompts.user,
@@ -733,7 +748,12 @@ public enum AIAdvisorEngine {
             "Testing connection to \(configuration.provider.shortName) (\(configuration.model))."
         )
         do {
-            let maxTokens: Int = (configuration.provider == .openai) ? 256 : 128
+            let maxTokens: Int
+            switch configuration.provider {
+            case .gemini: maxTokens = 512
+            case .openai: maxTokens = 256
+            default: maxTokens = 128
+            }
             let reply = try await dispatch(
                 system: "Reply with the exact word OK.",
                 user: "Connection check.",
@@ -995,8 +1015,14 @@ public enum AIAdvisorEngine {
             throw AIAdvisorError.malformedResponse("Missing Gemini candidate text.")
         }
 
-        let joined = parts.compactMap { $0["text"] as? String }.joined(separator: "\n")
+        // Exclude internal reasoning/thought parts when present on Gemini 3.5+/4 models.
+        let visibleParts = parts.filter { ($0["thought"] as? Bool) != true }
+        let candidateParts = visibleParts.isEmpty ? parts : visibleParts
+        let joined = candidateParts.compactMap { $0["text"] as? String }.joined(separator: "\n")
         guard !joined.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
+            if let reason = first["finishReason"] as? String, !reason.isEmpty {
+                throw AIAdvisorError.malformedResponse("Gemini returned no visible text (finishReason: \(reason)). Try a faster Flash model or retry with your fallback provider.")
+            }
             throw AIAdvisorError.emptyResponse
         }
         return joined

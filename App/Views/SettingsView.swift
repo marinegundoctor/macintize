@@ -385,6 +385,30 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("Fallback Provider") {
+                    Picker("Fallback", selection: Binding<String>(
+                        get: { model.aiFallbackProvider?.rawValue ?? "none" },
+                        set: { raw in
+                            model.setAIFallbackProvider(raw == "none" ? nil : AIAdvisorProvider(rawValue: raw))
+                        }
+                    )) {
+                        Text("None").tag("none")
+                        ForEach(AIAdvisorProvider.allCases) { p in
+                            Text(p.displayName).tag(p.rawValue)
+                        }
+                    }
+
+                    Toggle("Automatically retry with fallback on overload or errors", isOn: Binding(
+                        get: { model.aiAutoFallbackOnError },
+                        set: { model.setAIAutoFallbackOnError($0) }
+                    ))
+                    .disabled(model.aiFallbackProvider == nil || model.aiFallbackProvider == model.aiAdvisorProvider)
+
+                    Text("When your primary model is overloaded (HTTP 503) or rate-limited (HTTP 429), macintize offers a 1-click Retry with Fallback button—or switches automatically when enabled above. Defaults to Apple Intelligence (On-Device) when available.")
+                        .font(type.footnote)
+                        .foregroundStyle(.secondary)
+                }
+
                 Section("Verify") {
                     HStack(spacing: 10) {
                         Button(model.isTestingAIConnection ? "Testing…" : "Test Connection") {
