@@ -632,6 +632,98 @@ struct UpdateCheckerAndBatchThinningTests {
     }
 }
 
+@Suite("DevCachesAndAIAdvisor")
+struct DevCachesAndAIAdvisorTests {
+    @Test("All 16 developer cache specs contain impact metadata with caution on Archives")
+    func devCacheImpactSpecs() {
+        let specs = DevCachesEngine.knownSpecs()
+        #expect(specs.count == 16)
+        for spec in specs {
+            #expect(!spec.contentsSummary.isEmpty)
+            #expect(!spec.removalImpact.isEmpty)
+            #expect(!spec.recommendation.isEmpty)
+        }
+        let archives = specs.first { $0.tool == "Xcode" && $0.name == "Archives" }
+        #expect(archives?.impactLevel == .caution)
+        let deviceSupport = specs.first { $0.tool == "Xcode" && $0.name == "iOS DeviceSupport" }
+        #expect(deviceSupport?.impactLevel == .highRedownload)
+    }
+
+    @Test("inspectSubItems measures and sorts immediate subfolders largest-first")
+    func inspectsSubItems() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-subcache-\(UUID().uuidString)")
+        let olderDir = root.appendingPathComponent("17.5")
+        let newerDir = root.appendingPathComponent("18.2")
+        try fm.createDirectory(at: olderDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: newerDir, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try Data(repeating: 0xAA, count: 96 * 1024).write(to: olderDir.appendingPathComponent("symbols.bin"))
+        try Data(repeating: 0xBB, count: 32 * 1024).write(to: newerDir.appendingPathComponent("symbols.bin"))
+
+        let items = await DevCachesEngine.inspectSubItems(of: root)
+        #expect(items.count == 2)
+        #expect(items[0].name == "17.5")
+        #expect(items[1].name == "18.2")
+        #expect(items[0].modifiedAt != nil)
+    }
+
+    @Test("AIAdvisorEngine redacts home paths, /Users segments, and user names")
+    func redactsPII() {
+        let fakeHome = URL(fileURLWithPath: "/Users/alice")
+        let input = "Path /Users/alice/Library/Caches/demo belonging to Alice Smith (/Users/bob/Downloads/file.zip)"
+        let redacted = AIAdvisorEngine.redactPII(
+            in: input,
+            homeDirectory: fakeHome,
+            userName: "alice",
+            fullUserName: "Alice Smith"
+        )
+        #expect(!redacted.localizedCaseInsensitiveContains("alice"))
+        #expect(!redacted.localizedCaseInsensitiveContains("bob"))
+        #expect(!redacted.localizedCaseInsensitiveContains("Smith"))
+        #expect(redacted.contains("~/Library/Caches/demo"))
+        #expect(redacted.contains("~/Downloads/file.zip"))
+    }
+
+    @Test("AIAdvisorEngine enforces HTTPS except loopback HTTP")
+    func validatesEndpointURL() throws {
+        _ = try AIAdvisorEngine.validateEndpointURL("https://api.perplexity.ai/chat/completions")
+        _ = try AIAdvisorEngine.validateEndpointURL("http://127.0.0.1:11434/v1/chat/completions")
+        _ = try AIAdvisorEngine.validateEndpointURL("http://localhost:8080/v1/chat/completions")
+
+        #expect(throws: AIAdvisorError.self) {
+            _ = try AIAdvisorEngine.validateEndpointURL("http://evil.example.com/v1/chat/completions")
+        }
+        #expect(throws: AIAdvisorError.self) {
+            _ = try AIAdvisorEngine.validateEndpointURL("file:///etc/passwd")
+        }
+    }
+
+    @Test("AIAdvisorEngine strips <think> blocks cleanly")
+    func stripsThinkingBlocks() {
+        let raw = "<think>internal reasoning\nline 2</think>\n\n**What It Is**\nBuild cache."
+        let cleaned = AIAdvisorEngine.stripThinkingBlocks(from: raw)
+        #expect(!cleaned.contains("<think>"))
+        #expect(cleaned.hasPrefix("**What It Is**"))
+    }
+
+    @Test("UpdatePromptPolicy respects opt-in state, 30-day snooze, and permanent suppression")
+    func updatePromptPolicyRules() {
+        let now = Date(timeIntervalSince1970: 1_800_000_000)
+        // Fresh off user -> show reminder
+        #expect(UpdatePromptPolicy.shouldShowReminder(autoCheckEnabled: false, suppressForever: false, remindAfterTimestamp: 0, now: now))
+        // Already opted in -> never nag
+        #expect(!UpdatePromptPolicy.shouldShowReminder(autoCheckEnabled: true, suppressForever: false, remindAfterTimestamp: 0, now: now))
+        // Stop bugging me -> never nag
+        #expect(!UpdatePromptPolicy.shouldShowReminder(autoCheckEnabled: false, suppressForever: true, remindAfterTimestamp: 0, now: now))
+        // Snoozed for 30 days -> hidden until due
+        let in30Days = now.addingTimeInterval(UpdatePromptPolicy.defaultSnoozeInterval).timeIntervalSince1970
+        #expect(!UpdatePromptPolicy.shouldShowReminder(autoCheckEnabled: false, suppressForever: false, remindAfterTimestamp: in30Days, now: now))
+        #expect(UpdatePromptPolicy.shouldShowReminder(autoCheckEnabled: false, suppressForever: false, remindAfterTimestamp: in30Days, now: now.addingTimeInterval(31 * 86_400)))
+    }
+}
+
 private extension Data {
     mutating func appendBE(_ value: UInt32) {
         var be = value.bigEndian

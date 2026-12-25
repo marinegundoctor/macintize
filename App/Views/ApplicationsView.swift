@@ -362,6 +362,25 @@ private struct AppInspectorView: View {
                             .monospacedDigit()
 
                         Button {
+                            var isDir: ObjCBool = false
+                            let existsDir = FileManager.default.fileExists(atPath: item.url.path, isDirectory: &isDir) && isDir.boolValue
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .relatedAppArtifact,
+                                displayName: item.url.lastPathComponent,
+                                url: item.url,
+                                sizeBytes: item.sizeBytes,
+                                isDirectory: existsDir,
+                                ownerOrToolHint: "\(app.name) (\(app.bundleIdentifier)) · \(item.category.rawValue)"
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.purple)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Ask AI Advisor what this related file stores")
+
+                        Button {
                             NSWorkspace.shared.activateFileViewerSelecting([item.url])
                         } label: {
                             Image(systemName: "magnifyingglass.circle")

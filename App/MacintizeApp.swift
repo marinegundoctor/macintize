@@ -26,6 +26,9 @@ struct MacintizeApp: App {
         .commands {
             CommandGroup(after: .appInfo) {
                 Divider()
+                Button("What's New in macintize…") {
+                    model.openWhatsNew()
+                }
                 Button(model.isCheckingForUpdates ? "Checking for Updates…" : "Check for Updates…") {
                     Task { await model.checkForUpdates(manual: true) }
                 }
@@ -63,6 +66,9 @@ struct MacintizeApp: App {
             }
             CommandGroup(after: .help) {
                 Divider()
+                Button("What's New in macintize…") {
+                    model.openWhatsNew()
+                }
                 Button("Permissions Setup Wizard…") {
                     model.openOnboardingWizard()
                 }

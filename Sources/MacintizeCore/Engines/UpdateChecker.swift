@@ -132,6 +132,26 @@ public enum UpdateChecker {
     }
 }
 
+/// Policy governing the optional 30-day reminder sheet prompting users to opt in to update checks.
+public enum UpdatePromptPolicy {
+    public static let defaultSnoozeInterval: TimeInterval = 30 * 86_400
+
+    public static func shouldShowReminder(
+        autoCheckEnabled: Bool,
+        suppressForever: Bool,
+        remindAfterTimestamp: TimeInterval,
+        now: Date = Date()
+    ) -> Bool {
+        if autoCheckEnabled || suppressForever {
+            return false
+        }
+        if remindAfterTimestamp <= 0 {
+            return true
+        }
+        return now.timeIntervalSince1970 >= remindAfterTimestamp
+    }
+}
+
 private struct GitHubReleasePayload: Decodable {
     struct Asset: Decodable {
         let name: String

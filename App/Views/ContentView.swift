@@ -4,7 +4,9 @@ import SwiftUI
 
 struct ContentView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.openSettings) private var openSettings
     @State private var showPermissionsPopover = false
+    @State private var isHoveringBrandCard = false
 
     var body: some View {
         NavigationSplitView {
@@ -26,6 +28,61 @@ struct ContentView: View {
             .safeAreaInset(edge: .bottom) {
                 VStack(alignment: .leading, spacing: 6) {
                     Divider()
+
+                    Button {
+                        model.performSidebarIconAction {
+                            openSettings()
+                        }
+                    } label: {
+                        HStack(spacing: 10) {
+                            Image(nsImage: NSApp.applicationIconImage)
+                                .resizable()
+                                .interpolation(.high)
+                                .frame(width: 34, height: 34)
+                            VStack(alignment: .leading, spacing: 1) {
+                                Text("macintize")
+                                    .font(.callout.weight(.semibold))
+                                    .foregroundStyle(.primary)
+                                Text(sidebarBrandSubtitle)
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                                    .lineLimit(1)
+                            }
+                            Spacer(minLength: 0)
+                        }
+                        .padding(.horizontal, 8)
+                        .padding(.vertical, 6)
+                        .background(
+                            RoundedRectangle(cornerRadius: 8)
+                                .fill(isHoveringBrandCard && model.sidebarIconAction != .none ? Color.primary.opacity(0.07) : Color.primary.opacity(0.03))
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .onHover { isHoveringBrandCard = $0 }
+                    .help(model.sidebarIconAction == .none
+                          ? "macintize v\(MacintizeConstants.version) — Right-click to configure icon action"
+                          : "Click: \(model.sidebarIconAction.rawValue) (Right-click to customize)")
+                    .contextMenu {
+                        Section("Icon Click Action") {
+                            ForEach(SidebarIconAction.allCases) { action in
+                                Button {
+                                    model.setSidebarIconAction(action)
+                                } label: {
+                                    HStack {
+                                        Text(action.rawValue)
+                                        if model.sidebarIconAction == action {
+                                            Image(systemName: "checkmark")
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                        Divider()
+                        Button("Configure in Settings…") {
+                            model.selectedSettingsTab = .general
+                            openSettings()
+                        }
+                    }
 
                     HStack(spacing: 6) {
                         Image(systemName: "externaldrive.badge.checkmark")
@@ -203,6 +260,15 @@ struct ContentView: View {
         .sheet(isPresented: $model.showOnboardingWizard) {
             OnboardingWizardView(model: model)
         }
+        .sheet(isPresented: $model.showWhatsNewSheet) {
+            WhatsNewSheet(model: model)
+        }
+        .sheet(isPresented: $model.showUpdateReminderSheet) {
+            UpdateReminderSheet(model: model)
+        }
+        .sheet(isPresented: $model.showAIAdvisorSheet) {
+            AIAdvisorSheet(model: model)
+        }
         .sheet(isPresented: $model.showUpdateSheet) {
             if let release = model.availableUpdate {
                 UpdateAvailableSheet(model: model, release: release)
@@ -220,6 +286,17 @@ struct ContentView: View {
             }
         } message: {
             Text(model.manualUpdateAlertMessage ?? "")
+        }
+    }
+    private var sidebarBrandSubtitle: String {
+        switch model.sidebarIconAction {
+        case .openGitHub: return "Open Source · GitHub"
+        case .showWhatsNew: return "What's New in v\(MacintizeConstants.version)"
+        case .openSummary: return "Summary Dashboard"
+        case .openAIAdvisor: return "AI Advisor Settings"
+        case .checkForUpdates: return "Check for Updates"
+        case .customURL: return "Custom Link"
+        case .none: return "Apple Silicon Cleaner"
         }
     }
 }

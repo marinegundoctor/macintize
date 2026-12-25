@@ -169,6 +169,25 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
     }
 }
 
+enum SidebarIconAction: String, CaseIterable, Identifiable {
+    case openGitHub = "Open GitHub Repository"
+    case showWhatsNew = "Show What's New"
+    case openSummary = "Go to Summary (Home)"
+    case openAIAdvisor = "Open AI Advisor Settings"
+    case checkForUpdates = "Check for Updates"
+    case customURL = "Open Custom URL"
+    case none = "Do Nothing (Display Only)"
+
+    var id: String { rawValue }
+}
+
+enum SettingsTab: String, Hashable {
+    case general
+    case aiAdvisor
+    case security
+    case about
+}
+
 @MainActor
 @Observable
 final class AppViewModel {
@@ -180,11 +199,29 @@ final class AppViewModel {
     @ObservationIgnored private let autoCheckUpdatesKey = "macintize.autoCheckUpdates"
     @ObservationIgnored private let skippedUpdateVersionKey = "macintize.skippedUpdateVersion"
     @ObservationIgnored private let lastUpdateCheckKey = "macintize.lastUpdateCheckTimestamp"
+    @ObservationIgnored private let lastSeenWhatsNewVersionKey = "macintize.lastSeenWhatsNewVersion"
+    @ObservationIgnored private let updatePromptSuppressForeverKey = "macintize.updatePromptSuppressForever"
+    @ObservationIgnored private let updatePromptRemindAfterKey = "macintize.updatePromptRemindAfterTimestamp"
+    @ObservationIgnored private let sidebarIconActionKey = "macintize.sidebarIconAction"
+    @ObservationIgnored private let sidebarIconCustomURLKey = "macintize.sidebarIconCustomURL"
+    @ObservationIgnored private let aiAdvisorEnabledKey = "macintize.aiAdvisorEnabled"
+    @ObservationIgnored private let aiAdvisorProviderKey = "macintize.aiAdvisorProvider"
 
     var selectedSection: SidebarSection = .statistics
+    var selectedSettingsTab: SettingsTab = .general
     var statusBanner: StatusBanner?
     var showOnboardingWizard = false
+    var showWhatsNewSheet = false
+    var showUpdateReminderSheet = false
     var activeTourStep: GuidedTourStep? = nil
+
+    // Sidebar brand icon action
+    var sidebarIconAction: SidebarIconAction = {
+        let raw = UserDefaults.standard.string(forKey: "macintize.sidebarIconAction") ?? ""
+        return SidebarIconAction(rawValue: raw) ?? .openGitHub
+    }()
+    var sidebarIconCustomURL: String = UserDefaults.standard.string(forKey: "macintize.sidebarIconCustomURL")
+        ?? MacintizeConstants.repositoryURL.absoluteString
 
     // Updates (strictly opt-in for automatic background checks)
     var autoCheckUpdates: Bool = UserDefaults.standard.bool(forKey: "macintize.autoCheckUpdates")
@@ -196,6 +233,25 @@ final class AppViewModel {
         let ts = UserDefaults.standard.double(forKey: "macintize.lastUpdateCheckTimestamp")
         return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
     }()
+
+    // AI Advisor (strictly opt-in, on-demand, metadata-only; keys stay in Keychain)
+    var aiAdvisorEnabled: Bool = UserDefaults.standard.bool(forKey: "macintize.aiAdvisorEnabled")
+    var aiAdvisorProvider: AIAdvisorProvider = {
+        if let raw = UserDefaults.standard.string(forKey: "macintize.aiAdvisorProvider"),
+           let parsed = AIAdvisorProvider(rawValue: raw) {
+            return parsed
+        }
+        return AIAdvisorEngine.appleIntelligenceStatus().isAvailable ? .appleIntelligence : .gemini
+    }()
+    var activeAIContext: AIAdvisorItemContext?
+    var showAIAdvisorSheet = false
+    var isRunningAIAdvisor = false
+    var currentAIResponse: AIAdvisorResponse?
+    var currentAIError: String?
+    var aiResponseCache: [String: AIAdvisorResponse] = [:]
+    var isTestingAIConnection = false
+    var aiTestConnectionStatus: String?
+    var aiTestConnectionSucceeded: Bool?
 
     // Applications
     var apps: [InstalledApp] = []
@@ -229,6 +285,10 @@ final class AppViewModel {
     var devCaches: [DevCacheItem] = []
     var selectedCacheIDs: Set<String> = []
     var isScanningCaches = false
+    var inspectedDevCache: DevCacheItem?
+    var inspectedDevCacheSubItems: [DevCacheSubItem] = []
+    var selectedDevCacheSubItemIDs: Set<String> = []
+    var isInspectingDevCacheSubItems = false
 
     // Launch services
     var launchServices: [LaunchServiceItem] = []
@@ -584,10 +644,220 @@ final class AppViewModel {
             startGuidedTour()
         } else if !hasCompletedOnboarding {
             showOnboardingWizard = true
+        } else {
+            evaluateDeferredStartupModals()
         }
 
         if autoCheckUpdates {
             Task { await checkForUpdates(manual: false) }
+        }
+    }
+
+    func setSidebarIconAction(_ action: SidebarIconAction) {
+        sidebarIconAction = action
+        UserDefaults.standard.set(action.rawValue, forKey: sidebarIconActionKey)
+    }
+
+    func setSidebarIconCustomURL(_ raw: String) {
+        sidebarIconCustomURL = raw
+        UserDefaults.standard.set(raw, forKey: sidebarIconCustomURLKey)
+    }
+
+    func performSidebarIconAction(openSettings: () -> Void) {
+        switch sidebarIconAction {
+        case .openGitHub:
+            NSWorkspace.shared.open(MacintizeConstants.repositoryURL)
+        case .showWhatsNew:
+            showWhatsNewSheet = true
+        case .openSummary:
+            selectedSection = .statistics
+        case .openAIAdvisor:
+            selectedSettingsTab = .aiAdvisor
+            openSettings()
+        case .checkForUpdates:
+            Task { await checkForUpdates(manual: true) }
+        case .customURL:
+            let trimmed = sidebarIconCustomURL.trimmingCharacters(in: .whitespacesAndNewlines)
+            if let url = URL(string: trimmed),
+               let scheme = url.scheme?.lowercased(),
+               scheme == "https" || scheme == "http" {
+                NSWorkspace.shared.open(url)
+            } else {
+                setStatus("Custom sidebar URL must start with http:// or https://.", isError: true)
+            }
+        case .none:
+            break
+        }
+    }
+
+    func evaluateDeferredStartupModals() {
+        guard !showOnboardingWizard, activeTourStep == nil, !showUpdateSheet else { return }
+        let defaults = UserDefaults.standard
+        if defaults.string(forKey: lastSeenWhatsNewVersionKey) != MacintizeConstants.version {
+            showWhatsNewSheet = true
+            return
+        }
+        let suppress = defaults.bool(forKey: updatePromptSuppressForeverKey)
+        let remindAfter = defaults.double(forKey: updatePromptRemindAfterKey)
+        if UpdatePromptPolicy.shouldShowReminder(
+            autoCheckEnabled: autoCheckUpdates,
+            suppressForever: suppress,
+            remindAfterTimestamp: remindAfter
+        ) {
+            showUpdateReminderSheet = true
+        }
+    }
+
+    func dismissWhatsNew() {
+        UserDefaults.standard.set(MacintizeConstants.version, forKey: lastSeenWhatsNewVersionKey)
+        showWhatsNewSheet = false
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(300))
+            self?.evaluateDeferredStartupModals()
+        }
+    }
+
+    func openWhatsNew() {
+        showWhatsNewSheet = true
+    }
+
+    func enableAutoUpdatesFromReminder() {
+        setAutoCheckUpdates(true)
+        showUpdateReminderSheet = false
+    }
+
+    func snoozeUpdateReminderThirtyDays() {
+        let next = Date().addingTimeInterval(UpdatePromptPolicy.defaultSnoozeInterval).timeIntervalSince1970
+        UserDefaults.standard.set(next, forKey: updatePromptRemindAfterKey)
+        showUpdateReminderSheet = false
+    }
+
+    func suppressUpdateReminderForever() {
+        UserDefaults.standard.set(true, forKey: updatePromptSuppressForeverKey)
+        showUpdateReminderSheet = false
+    }
+
+    func setAIAdvisorEnabled(_ enabled: Bool) {
+        aiAdvisorEnabled = enabled
+        UserDefaults.standard.set(enabled, forKey: aiAdvisorEnabledKey)
+    }
+
+    func setAIAdvisorProvider(_ provider: AIAdvisorProvider) {
+        aiAdvisorProvider = provider
+        UserDefaults.standard.set(provider.rawValue, forKey: aiAdvisorProviderKey)
+        aiTestConnectionStatus = nil
+        aiTestConnectionSucceeded = nil
+    }
+
+    func aiModel(for provider: AIAdvisorProvider) -> String {
+        let stored = UserDefaults.standard.string(forKey: "macintize.aiAdvisorModel.\(provider.rawValue)")?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return stored.isEmpty ? provider.defaultModel : stored
+    }
+
+    func setAIModel(_ model: String, for provider: AIAdvisorProvider) {
+        let trimmed = model.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(trimmed, forKey: "macintize.aiAdvisorModel.\(provider.rawValue)")
+    }
+
+    func aiEndpoint(for provider: AIAdvisorProvider) -> String {
+        let stored = UserDefaults.standard.string(forKey: "macintize.aiAdvisorEndpoint.\(provider.rawValue)")?
+            .trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        return stored.isEmpty ? provider.defaultEndpoint : stored
+    }
+
+    func setAIEndpoint(_ endpoint: String, for provider: AIAdvisorProvider) {
+        let trimmed = endpoint.trimmingCharacters(in: .whitespacesAndNewlines)
+        UserDefaults.standard.set(trimmed, forKey: "macintize.aiAdvisorEndpoint.\(provider.rawValue)")
+    }
+
+    func currentAIConfiguration() -> AIAdvisorConfiguration {
+        AIAdvisorConfiguration(
+            provider: aiAdvisorProvider,
+            model: aiModel(for: aiAdvisorProvider),
+            endpointURLString: aiEndpoint(for: aiAdvisorProvider)
+        )
+    }
+
+    func askAIAdvisor(context: AIAdvisorItemContext) {
+        activeAIContext = context
+        currentAIError = nil
+        let config = currentAIConfiguration()
+        let cacheKey = "\(config.provider.rawValue):\(config.model):\(context.id)"
+        currentAIResponse = aiResponseCache[cacheKey]
+        showAIAdvisorSheet = true
+
+        guard aiAdvisorEnabled else { return }
+        if currentAIResponse != nil { return }
+        if config.provider == .appleIntelligence && !AIAdvisorEngine.appleIntelligenceStatus().isAvailable {
+            return
+        }
+        if config.provider.requiresAPIKey && !AIKeychainStore.hasAPIKey(for: config.provider) {
+            return
+        }
+
+        Task {
+            await runAIAdvisorAnalysis(forceRefresh: false)
+        }
+    }
+
+    func runAIAdvisorAnalysis(forceRefresh: Bool = false) async {
+        guard let context = activeAIContext else { return }
+        let config = currentAIConfiguration()
+        let cacheKey = "\(config.provider.rawValue):\(config.model):\(context.id)"
+
+        if !forceRefresh, let cached = aiResponseCache[cacheKey] {
+            currentAIResponse = cached
+            currentAIError = nil
+            return
+        }
+
+        isRunningAIAdvisor = true
+        currentAIError = nil
+        defer { isRunningAIAdvisor = false }
+
+        let apiKey = config.provider.requiresAPIKey ? AIKeychainStore.loadAPIKey(for: config.provider) : nil
+        do {
+            let response = try await AIAdvisorEngine.analyze(
+                context: context,
+                configuration: config,
+                apiKey: apiKey
+            )
+            aiResponseCache[cacheKey] = response
+            if activeAIContext?.id == context.id {
+                currentAIResponse = response
+            }
+        } catch {
+            if activeAIContext?.id == context.id {
+                currentAIError = error.localizedDescription
+            }
+        }
+    }
+
+    func testAIAdvisorConnection(draftAPIKey: String?) async {
+        isTestingAIConnection = true
+        aiTestConnectionStatus = nil
+        aiTestConnectionSucceeded = nil
+        defer { isTestingAIConnection = false }
+
+        let config = currentAIConfiguration()
+        let trimmedDraft = draftAPIKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
+        let key: String?
+        if !config.provider.requiresAPIKey {
+            key = nil
+        } else if !trimmedDraft.isEmpty {
+            key = trimmedDraft
+        } else {
+            key = AIKeychainStore.loadAPIKey(for: config.provider)
+        }
+
+        do {
+            let message = try await AIAdvisorEngine.testConnection(configuration: config, apiKey: key)
+            aiTestConnectionSucceeded = true
+            aiTestConnectionStatus = message
+        } catch {
+            aiTestConnectionSucceeded = false
+            aiTestConnectionStatus = error.localizedDescription
         }
     }
 
@@ -669,6 +939,11 @@ final class AppViewModel {
         showOnboardingWizard = false
         if startTour {
             startGuidedTour()
+        } else {
+            Task { @MainActor [weak self] in
+                try? await Task.sleep(for: .milliseconds(250))
+                self?.evaluateDeferredStartupModals()
+            }
         }
     }
 
@@ -699,6 +974,10 @@ final class AppViewModel {
     func finishGuidedTour() {
         UserDefaults.standard.set(true, forKey: guidedTourCompleteKey)
         activeTourStep = nil
+        Task { @MainActor [weak self] in
+            try? await Task.sleep(for: .milliseconds(250))
+            self?.evaluateDeferredStartupModals()
+        }
     }
 
     func setStatus(_ message: String, isError: Bool = false, section: SidebarSection? = nil) {
@@ -1104,6 +1383,48 @@ final class AppViewModel {
         defer { isScanningCaches = false }
         devCaches = await DevCachesEngine.scan()
         selectedCacheIDs = []
+    }
+
+    func inspectDevCacheSubfolders(_ item: DevCacheItem) async {
+        inspectedDevCache = item
+        inspectedDevCacheSubItems = []
+        selectedDevCacheSubItemIDs = []
+        isInspectingDevCacheSubItems = true
+        defer { isInspectingDevCacheSubItems = false }
+        inspectedDevCacheSubItems = await DevCachesEngine.inspectSubItems(of: item.url)
+    }
+
+    func selectDevCacheSubfoldersOlderThan(days: Int) {
+        let cutoff = Date().addingTimeInterval(-Double(days) * 86_400)
+        selectedDevCacheSubItemIDs = Set(
+            inspectedDevCacheSubItems.compactMap { sub in
+                guard let modified = sub.modifiedAt, modified < cutoff else { return nil }
+                return sub.id
+            }
+        )
+    }
+
+    func trashSelectedDevCacheSubfolders() async {
+        guard let cache = inspectedDevCache else { return }
+        let urls = inspectedDevCacheSubItems.filter { selectedDevCacheSubItemIDs.contains($0.id) }.map(\.url)
+        guard !urls.isEmpty else { return }
+        let result = await TrashAndUndoEngine.trash(urls: urls, label: "\(cache.tool) \(cache.name)")
+        reloadUndoLedger()
+        if let batch = result.batch {
+            recordSavings(
+                kind: .devCaches,
+                label: "\(cache.tool) — \(cache.name)",
+                itemCount: batch.items.count,
+                bytesSaved: batch.totalBytes
+            )
+        }
+        setStatus(
+            "Moved \(result.movedCount) item(s) from \(cache.tool) — \(cache.name) to Trash.",
+            isError: !result.failedMessages.isEmpty,
+            section: .devCaches
+        )
+        await inspectDevCacheSubfolders(cache)
+        await scanDevCaches()
     }
 
     func trashSelectedCaches() async {

@@ -225,19 +225,67 @@ public struct TrashBatchRecord: Identifiable, Codable, Hashable, Sendable {
     }
 }
 
+public enum DevCacheImpactLevel: String, Codable, Sendable, Hashable, CaseIterable {
+    case low = "Low Impact"
+    case medium = "Rebuilds / Re-fetches"
+    case highRedownload = "Large Re-download"
+    case caution = "Caution — Not Rebuildable"
+}
+
+public struct DevCacheSubItem: Identifiable, Hashable, Codable, Sendable {
+    public let id: String
+    public let name: String
+    public let url: URL
+    public let sizeBytes: Int64
+    public let modifiedAt: Date?
+    public let isDirectory: Bool
+
+    public init(
+        name: String,
+        url: URL,
+        sizeBytes: Int64,
+        modifiedAt: Date? = nil,
+        isDirectory: Bool = true
+    ) {
+        self.id = url.path
+        self.name = name
+        self.url = url
+        self.sizeBytes = sizeBytes
+        self.modifiedAt = modifiedAt
+        self.isDirectory = isDirectory
+    }
+}
+
 public struct DevCacheItem: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public let name: String
     public let tool: String
     public let url: URL
     public let sizeBytes: Int64
+    public let impactLevel: DevCacheImpactLevel
+    public let contentsSummary: String
+    public let removalImpact: String
+    public let recommendation: String
 
-    public init(name: String, tool: String, url: URL, sizeBytes: Int64) {
+    public init(
+        name: String,
+        tool: String,
+        url: URL,
+        sizeBytes: Int64,
+        impactLevel: DevCacheImpactLevel = .medium,
+        contentsSummary: String = "",
+        removalImpact: String = "",
+        recommendation: String = ""
+    ) {
         self.id = url.path
         self.name = name
         self.tool = tool
         self.url = url
         self.sizeBytes = sizeBytes
+        self.impactLevel = impactLevel
+        self.contentsSummary = contentsSummary
+        self.removalImpact = removalImpact
+        self.recommendation = recommendation
     }
 }
 

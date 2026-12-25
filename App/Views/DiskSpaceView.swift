@@ -669,6 +669,24 @@ struct DiskSpaceView: View {
                         .help("Drill into \(child.name)")
                     }
                     Button {
+                        let ctx = AIAdvisorItemContext.build(
+                            kind: .diskSpaceItem,
+                            displayName: child.name,
+                            url: child.url,
+                            sizeBytes: child.sizeBytes,
+                            isDirectory: child.isDirectory,
+                            ownerOrToolHint: child.category.rawValue
+                        )
+                        model.askAIAdvisor(context: ctx)
+                    } label: {
+                        Image(systemName: "sparkles")
+                            .font(.caption)
+                            .foregroundStyle(.purple)
+                    }
+                    .buttonStyle(.borderless)
+                    .help("Ask AI Advisor about \(child.name)")
+
+                    Button {
                         quickLookURL = child.url
                     } label: {
                         Image(systemName: "eye")
@@ -708,6 +726,17 @@ struct DiskSpaceView: View {
                 Button("Drill Into Folder") { model.drillIntoDiskNode(child) }
             }
             if !child.isAggregatedGroup {
+                Button("Ask AI Advisor") {
+                    let ctx = AIAdvisorItemContext.build(
+                        kind: .diskSpaceItem,
+                        displayName: child.name,
+                        url: child.url,
+                        sizeBytes: child.sizeBytes,
+                        isDirectory: child.isDirectory,
+                        ownerOrToolHint: child.category.rawValue
+                    )
+                    model.askAIAdvisor(context: ctx)
+                }
                 Button("Quick Look") { quickLookURL = child.url }
                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([child.url]) }
             }
@@ -1011,6 +1040,25 @@ struct DiskSpaceView: View {
                                 .buttonStyle(.bordered)
                                 .controlSize(.small)
                             }
+
+                            Button {
+                                let ctx = AIAdvisorItemContext.build(
+                                    kind: .diskSpaceItem,
+                                    displayName: file.name,
+                                    url: file.url,
+                                    sizeBytes: file.sizeBytes,
+                                    isDirectory: false,
+                                    ownerOrToolHint: file.category.rawValue,
+                                    modifiedAt: file.modifiedAt
+                                )
+                                model.askAIAdvisor(context: ctx)
+                            } label: {
+                                Label("Ask AI Advisor", systemImage: "sparkles")
+                                    .frame(maxWidth: .infinity)
+                            }
+                            .buttonStyle(.bordered)
+                            .tint(.purple)
+                            .controlSize(.small)
 
                             if selectable {
                                 Button {

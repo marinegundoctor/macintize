@@ -5,8 +5,19 @@ import SwiftUI
 struct SettingsView: View {
     @Bindable var model: AppViewModel
 
+    @State private var draftAPIKey = ""
+    @State private var draftModel = ""
+    @State private var draftEndpoint = ""
+    @State private var hasStoredKey = false
+    @State private var keyStatusMessage: String?
+    @State private var keyStatusIsError = false
+
+    private var appleStatus: AppleIntelligenceStatus {
+        AIAdvisorEngine.appleIntelligenceStatus()
+    }
+
     var body: some View {
-        TabView {
+        TabView(selection: $model.selectedSettingsTab) {
             Form {
                 Section("Scanning") {
                     Picker("Default Match Mode", selection: $model.sensitivity) {
@@ -33,7 +44,7 @@ struct SettingsView: View {
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             } else {
-                                Text("Queries GitHub Releases only when opted in or checked manually.")
+                                Text("Queries GitHub Releases only when opted in or checked manually. Never auto-downloads.")
                                     .font(.caption2)
                                     .foregroundStyle(.secondary)
                             }
@@ -43,6 +54,24 @@ struct SettingsView: View {
                             Task { await model.checkForUpdates(manual: true) }
                         }
                         .disabled(model.isCheckingForUpdates)
+                    }
+                }
+
+                Section("Sidebar Brand Icon") {
+                    Picker("Click Action", selection: Binding(
+                        get: { model.sidebarIconAction },
+                        set: { model.setSidebarIconAction($0) }
+                    )) {
+                        ForEach(SidebarIconAction.allCases) { action in
+                            Text(action.rawValue).tag(action)
+                        }
+                    }
+                    if model.sidebarIconAction == .customURL {
+                        TextField("Custom URL (https://…)", text: Binding(
+                            get: { model.sidebarIconCustomURL },
+                            set: { model.setSidebarIconCustomURL($0) }
+                        ))
+                        .textFieldStyle(.roundedBorder)
                     }
                 }
 
@@ -86,6 +115,165 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("General", systemImage: "gear") }
+            .tag(SettingsTab.general)
+
+            Form {
+                Section("AI Storage Advisor (Opt-In)") {
+                    Toggle("Enable Ask AI buttons across macintize", isOn: Binding(
+                        get: { model.aiAdvisorEnabled },
+                        set: { model.setAIAdvisorEnabled($0) }
+                    ))
+                    Text("Strictly on-demand and read-only. Never reads file contents, automatically redacts /Users/<you> to ~, and stores API keys exclusively in your local macOS Keychain.")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                }
+
+                Section("Provider & Model") {
+                    Picker("Provider", selection: Binding(
+                        get: { model.aiAdvisorProvider },
+                        set: { newProvider in
+                            model.setAIAdvisorProvider(newProvider)
+                            syncAIEditorFields(for: newProvider)
+                        }
+                    )) {
+                        ForEach(AIAdvisorProvider.allCases) { p in
+                            Text(p.displayName).tag(p)
+                        }
+                    }
+
+                    if model.aiAdvisorProvider == .appleIntelligence {
+                        HStack(spacing: 8) {
+                            Circle()
+                                .fill(appleStatus.isAvailable ? Color.green : Color.orange)
+                                .frame(width: 8, height: 8)
+                            switch appleStatus {
+                            case .available:
+                                Text("Available on this Mac — runs 100% locally via FoundationModels.")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            case let .unavailable(reason):
+                                Text(reason)
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+                    } else {
+                        HStack {
+                            TextField("Model ID", text: $draftModel)
+                                .textFieldStyle(.roundedBorder)
+                                .onChange(of: draftModel) { _, newValue in
+                                    model.setAIModel(newValue, for: model.aiAdvisorProvider)
+                                }
+
+                            if !model.aiAdvisorProvider.suggestedModels.isEmpty {
+                                Menu("Presets") {
+                                    ForEach(model.aiAdvisorProvider.suggestedModels, id: \.self) { suggested in
+                                        Button(suggested) {
+                                            draftModel = suggested
+                                            model.setAIModel(suggested, for: model.aiAdvisorProvider)
+                                        }
+                                    }
+                                }
+                                .fixedSize()
+                            }
+                        }
+
+                        if model.aiAdvisorProvider.supportsCustomEndpoint {
+                            HStack {
+                                TextField("Chat Completions Endpoint URL", text: $draftEndpoint)
+                                    .textFieldStyle(.roundedBorder)
+                                    .onChange(of: draftEndpoint) { _, newValue in
+                                        model.setAIEndpoint(newValue, for: model.aiAdvisorProvider)
+                                    }
+                                if model.aiAdvisorProvider == .localOpenAI {
+                                    Menu("Local") {
+                                        Button("Ollama (:11434)") {
+                                            draftEndpoint = "http://127.0.0.1:11434/v1/chat/completions"
+                                            model.setAIEndpoint(draftEndpoint, for: .localOpenAI)
+                                        }
+                                        Button("LM Studio (:1234)") {
+                                            draftEndpoint = "http://127.0.0.1:1234/v1/chat/completions"
+                                            model.setAIEndpoint(draftEndpoint, for: .localOpenAI)
+                                        }
+                                        Button("MLX Server (:8080)") {
+                                            draftEndpoint = "http://127.0.0.1:8080/v1/chat/completions"
+                                            model.setAIEndpoint(draftEndpoint, for: .localOpenAI)
+                                        }
+                                    }
+                                    .fixedSize()
+                                }
+                            }
+                        }
+                    }
+
+                    if let note = model.aiAdvisorProvider.apiKeyHelpNote {
+                        Text(note)
+                            .font(.caption2)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
+                if model.aiAdvisorProvider.requiresAPIKey {
+                    Section("API Key (macOS Keychain)") {
+                        HStack(spacing: 8) {
+                            SecureField(hasStoredKey ? "Key saved — paste to replace" : "Paste API key", text: $draftAPIKey)
+                                .textFieldStyle(.roundedBorder)
+                            Button("Save") {
+                                saveAPIKey()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .disabled(draftAPIKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
+
+                            if hasStoredKey {
+                                Button("Remove", role: .destructive) {
+                                    removeAPIKey()
+                                }
+                            }
+                        }
+
+                        HStack(spacing: 6) {
+                            Image(systemName: hasStoredKey ? "checkmark.shield.fill" : "key")
+                                .font(.caption)
+                                .foregroundStyle(hasStoredKey ? .green : .secondary)
+                            Text(hasStoredKey
+                                 ? "Stored securely in local macOS Keychain for \(model.aiAdvisorProvider.shortName)."
+                                 : "No key stored for \(model.aiAdvisorProvider.shortName).")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        if let keyStatusMessage {
+                            Text(keyStatusMessage)
+                                .font(.caption)
+                                .foregroundStyle(keyStatusIsError ? .red : .green)
+                        }
+                    }
+                }
+
+                Section("Verify") {
+                    HStack(spacing: 10) {
+                        Button(model.isTestingAIConnection ? "Testing…" : "Test Connection") {
+                            Task {
+                                await model.testAIAdvisorConnection(draftAPIKey: draftAPIKey)
+                            }
+                        }
+                        .disabled(model.isTestingAIConnection)
+
+                        if let status = model.aiTestConnectionStatus {
+                            Text(status)
+                                .font(.caption)
+                                .foregroundStyle(model.aiTestConnectionSucceeded == true ? .green : .red)
+                                .lineLimit(2)
+                        }
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .tabItem { Label("AI Advisor", systemImage: "sparkles") }
+            .tag(SettingsTab.aiAdvisor)
+            .onAppear {
+                syncAIEditorFields(for: model.aiAdvisorProvider)
+            }
 
             Form {
                 Section("Permissions") {
@@ -120,6 +308,7 @@ struct SettingsView: View {
             }
             .formStyle(.grouped)
             .tabItem { Label("Security", systemImage: "lock.shield") }
+            .tag(SettingsTab.security)
 
             VStack(spacing: 12) {
                 Image(nsImage: NSApp.applicationIconImage)
@@ -138,10 +327,45 @@ struct SettingsView: View {
             }
             .padding(24)
             .tabItem { Label("About", systemImage: "info.circle") }
+            .tag(SettingsTab.about)
         }
-        .frame(width: 520, height: 380)
+        .frame(width: 580, height: 500)
         .task {
             await model.refreshDoctor()
+        }
+    }
+
+    private func syncAIEditorFields(for provider: AIAdvisorProvider) {
+        draftAPIKey = ""
+        draftModel = model.aiModel(for: provider)
+        draftEndpoint = model.aiEndpoint(for: provider)
+        hasStoredKey = provider.requiresAPIKey ? AIKeychainStore.hasAPIKey(for: provider) : false
+        keyStatusMessage = nil
+        keyStatusIsError = false
+    }
+
+    private func saveAPIKey() {
+        do {
+            try AIKeychainStore.saveAPIKey(draftAPIKey, for: model.aiAdvisorProvider)
+            draftAPIKey = ""
+            hasStoredKey = AIKeychainStore.hasAPIKey(for: model.aiAdvisorProvider)
+            keyStatusIsError = false
+            keyStatusMessage = "Saved API key to macOS Keychain."
+        } catch {
+            keyStatusIsError = true
+            keyStatusMessage = error.localizedDescription
+        }
+    }
+
+    private func removeAPIKey() {
+        do {
+            try AIKeychainStore.deleteAPIKey(for: model.aiAdvisorProvider)
+            hasStoredKey = false
+            keyStatusIsError = false
+            keyStatusMessage = "Removed API key from macOS Keychain."
+        } catch {
+            keyStatusIsError = true
+            keyStatusMessage = error.localizedDescription
         }
     }
 }

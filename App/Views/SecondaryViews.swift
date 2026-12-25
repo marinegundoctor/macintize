@@ -55,8 +55,49 @@ struct OrphansView: View {
                                 .truncationMode(.middle)
                         }
                         Spacer()
+                        Button {
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .orphanItem,
+                                displayName: item.inferredIdentifier,
+                                url: item.url,
+                                sizeBytes: item.sizeBytes,
+                                isDirectory: true,
+                                ownerOrToolHint: item.category.rawValue
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.purple)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Ask AI Advisor what this orphaned Library item is")
+
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                        } label: {
+                            Image(systemName: "magnifyingglass.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Reveal in Finder")
+
                         Text(Formatting.byteString(item.sizeBytes))
                             .monospacedDigit()
+                    }
+                    .contextMenu {
+                        Button("Ask AI Advisor") {
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .orphanItem,
+                                displayName: item.inferredIdentifier,
+                                url: item.url,
+                                sizeBytes: item.sizeBytes,
+                                isDirectory: true,
+                                ownerOrToolHint: item.category.rawValue
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        }
+                        Button("Reveal in Finder") {
+                            NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                        }
                     }
                 }
                 .listStyle(.inset)
@@ -295,17 +336,27 @@ struct ThinnerView: View {
 
 struct DevCachesView: View {
     @Bindable var model: AppViewModel
+    @State private var showSubfoldersSheet = false
+    @State private var confirmTrashCaches = false
+
+    private var selectedItems: [DevCacheItem] {
+        model.devCaches.filter { model.selectedCacheIDs.contains($0.id) }
+    }
 
     private var selectedBytes: Int64 {
-        model.devCaches.filter { model.selectedCacheIDs.contains($0.id) }.reduce(0) { $0 + $1.sizeBytes }
+        selectedItems.reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    private var hasCautionSelected: Bool {
+        selectedItems.contains { $0.impactLevel == .caution }
     }
 
     var body: some View {
         VStack(spacing: 0) {
             SectionHeaderView(
                 title: "Developer & Build Caches",
-                subtitle: "Finds safe-to-rebuild caches for Xcode, SwiftPM, CocoaPods, npm, pnpm, Yarn, Bun, Cargo, Go, pip, uv, Gradle, and Homebrew.",
-                helpText: "Developer caches can grow to tens of gigabytes. Moving them to Trash frees space safely; your build tools will regenerate them on demand."
+                subtitle: "Inspects caches and build artifacts for Xcode, SwiftPM, CocoaPods, npm, pnpm, Yarn, Bun, Cargo, Go, pip, uv, Gradle, and Homebrew.",
+                helpText: "Each row shows the expected re-download or rebuild impact before you delete anything. Click ⓘ for details, Subfolders to selectively remove old versions (like legacy iOS DeviceSupport), or Ask AI for deeper context."
             ) {
                 Button("Scan") {
                     Task { await model.scanDevCaches() }
@@ -322,7 +373,7 @@ struct DevCachesView: View {
                 ContentUnavailableView("No Caches Found", systemImage: "hammer")
             } else {
                 List(model.devCaches) { item in
-                    HStack {
+                    HStack(spacing: 10) {
                         Toggle("", isOn: Binding(
                             get: { model.selectedCacheIDs.contains(item.id) },
                             set: { on in
@@ -330,13 +381,57 @@ struct DevCachesView: View {
                             }
                         ))
                         .labelsHidden()
-                        VStack(alignment: .leading) {
-                            Text("\(item.tool) — \(item.name)").fontWeight(.medium)
-                            Text(item.url.path).font(.caption).foregroundStyle(.secondary).lineLimit(1).truncationMode(.middle)
+
+                        VStack(alignment: .leading, spacing: 3) {
+                            HStack(spacing: 6) {
+                                Text("\(item.tool) — \(item.name)")
+                                    .fontWeight(.medium)
+                                BadgePill(text: item.impactLevel.rawValue, tint: impactColor(item.impactLevel))
+                            }
+                            Text(item.url.path)
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
                         }
+
                         Spacer()
-                        Text(Formatting.byteString(item.sizeBytes)).monospacedDigit()
+
+                        DevCacheInfoPopoverButton(item: item)
+
+                        Button {
+                            showSubfoldersSheet = true
+                            Task { await model.inspectDevCacheSubfolders(item) }
+                        } label: {
+                            Label("Subfolders", systemImage: "folder.badge.gearshape")
+                                .font(.caption)
+                        }
+                        .buttonStyle(.bordered)
+                        .controlSize(.small)
+                        .help("Inspect sizes and ages of subfolders inside \(item.tool) — \(item.name)")
+
+                        Button {
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .developerCache,
+                                displayName: "\(item.tool) — \(item.name)",
+                                url: item.url,
+                                sizeBytes: item.sizeBytes,
+                                isDirectory: true,
+                                ownerOrToolHint: "\(item.tool) (\(item.impactLevel.rawValue))"
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.purple)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Ask AI Advisor about this cache")
+
+                        Text(Formatting.byteString(item.sizeBytes))
+                            .monospacedDigit()
+                            .frame(minWidth: 74, alignment: .trailing)
                     }
+                    .padding(.vertical, 3)
                 }
                 .listStyle(.inset)
             }
@@ -346,9 +441,14 @@ struct DevCachesView: View {
                 Text("\(model.selectedCacheIDs.count) selected · \(Formatting.byteString(selectedBytes))")
                     .font(.callout)
                     .foregroundStyle(.secondary)
+                if hasCautionSelected {
+                    Label("Includes non-rebuildable Archives", systemImage: "exclamationmark.triangle.fill")
+                        .font(.caption)
+                        .foregroundStyle(.orange)
+                }
                 Spacer()
                 Button("Move Selected to Trash", role: .destructive) {
-                    Task { await model.trashSelectedCaches() }
+                    confirmTrashCaches = true
                 }
                 .buttonStyle(.borderedProminent)
                 .tint(.red)
@@ -357,10 +457,286 @@ struct DevCachesView: View {
             }
             .padding(14)
         }
+        .sheet(isPresented: $showSubfoldersSheet) {
+            DevCacheSubfoldersSheet(model: model)
+        }
+        .confirmationDialog(
+            "Move \(model.selectedCacheIDs.count) developer cache folder(s) (\(Formatting.byteString(selectedBytes))) to Trash?",
+            isPresented: $confirmTrashCaches,
+            titleVisibility: .visible
+        ) {
+            Button("Move to Trash", role: .destructive) {
+                Task { await model.trashSelectedCaches() }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(hasCautionSelected
+                 ? "WARNING: Your selection includes Xcode — Archives, which contains signed builds and crash-symbolication dSYMs that cannot be automatically redownloaded once deleted. Items will be moved to ~/.Trash and logged in Undo History."
+                 : "Items will be moved safely to ~/.Trash and recorded in Undo History so you can restore them if needed.")
+        }
         .task {
             if model.devCaches.isEmpty {
                 await model.scanDevCaches()
             }
+        }
+    }
+}
+
+private func impactColor(_ level: DevCacheImpactLevel) -> Color {
+    switch level {
+    case .low: return .green
+    case .medium: return .blue
+    case .highRedownload: return .orange
+    case .caution: return .red
+    }
+}
+
+private struct DevCacheInfoPopoverButton: View {
+    let item: DevCacheItem
+    @State private var showPopover = false
+
+    var body: some View {
+        Button {
+            showPopover.toggle()
+        } label: {
+            Image(systemName: "info.circle")
+                .foregroundStyle(impactColor(item.impactLevel))
+        }
+        .buttonStyle(.borderless)
+        .help("Inspect what is inside and the impact of removing it")
+        .popover(isPresented: $showPopover, arrowEdge: .bottom) {
+            VStack(alignment: .leading, spacing: 10) {
+                HStack(spacing: 8) {
+                    Text("\(item.tool) — \(item.name)")
+                        .font(.headline)
+                    Spacer()
+                    BadgePill(text: item.impactLevel.rawValue, tint: impactColor(item.impactLevel))
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("What's Inside")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(item.contentsSummary)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Impact of Removing")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(item.removalImpact)
+                        .font(.caption)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                VStack(alignment: .leading, spacing: 3) {
+                    Text("Recommendation")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.secondary)
+                    Text(item.recommendation)
+                        .font(.caption)
+                        .foregroundStyle(item.impactLevel == .caution ? .orange : .primary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+
+                Divider()
+                HStack {
+                    Spacer()
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([item.url])
+                        showPopover = false
+                    } label: {
+                        Label("Reveal in Finder", systemImage: "folder")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+            }
+            .padding(14)
+            .frame(width: 360)
+        }
+    }
+}
+
+private struct DevCacheSubfoldersSheet: View {
+    @Bindable var model: AppViewModel
+    @Environment(\.dismiss) private var dismiss
+    @State private var confirmTrash = false
+
+    private var selectedSubBytes: Int64 {
+        model.inspectedDevCacheSubItems
+            .filter { model.selectedDevCacheSubItemIDs.contains($0.id) }
+            .reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 12) {
+            if let cache = model.inspectedDevCache {
+                HStack(spacing: 10) {
+                    VStack(alignment: .leading, spacing: 3) {
+                        HStack(spacing: 8) {
+                            Text("\(cache.tool) — \(cache.name)")
+                                .font(.title3.weight(.semibold))
+                            BadgePill(text: cache.impactLevel.rawValue, tint: impactColor(cache.impactLevel))
+                        }
+                        Text(cache.url.path)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                    }
+                    Spacer()
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([cache.url])
+                    } label: {
+                        Label("Finder", systemImage: "folder")
+                    }
+                    .buttonStyle(.bordered)
+                    .controlSize(.small)
+                }
+
+                if cache.impactLevel == .caution || cache.impactLevel == .highRedownload {
+                    HStack(alignment: .top, spacing: 8) {
+                        Image(systemName: cache.impactLevel == .caution ? "exclamationmark.triangle.fill" : "arrow.down.circle.fill")
+                            .foregroundStyle(impactColor(cache.impactLevel))
+                        Text(cache.removalImpact)
+                            .font(.caption)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(10)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 8).fill(impactColor(cache.impactLevel).opacity(0.10)))
+                }
+            }
+
+            Divider()
+
+            if model.isInspectingDevCacheSubItems {
+                ProgressView("Measuring subfolders and ages…")
+                    .frame(maxWidth: .infinity, maxHeight: .infinity)
+            } else if model.inspectedDevCacheSubItems.isEmpty {
+                ContentUnavailableView("No Subfolders Measured", systemImage: "folder")
+            } else {
+                List(model.inspectedDevCacheSubItems) { sub in
+                    HStack(spacing: 10) {
+                        Toggle("", isOn: Binding(
+                            get: { model.selectedDevCacheSubItemIDs.contains(sub.id) },
+                            set: { on in
+                                if on {
+                                    model.selectedDevCacheSubItemIDs.insert(sub.id)
+                                } else {
+                                    model.selectedDevCacheSubItemIDs.remove(sub.id)
+                                }
+                            }
+                        ))
+                        .labelsHidden()
+
+                        Image(systemName: sub.isDirectory ? "folder.fill" : "doc")
+                            .foregroundStyle(.secondary)
+
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(sub.name)
+                                .font(.callout.weight(.medium))
+                                .lineLimit(1)
+                                .truncationMode(.middle)
+                            if let modified = sub.modifiedAt {
+                                Text("Modified \(modified.formatted(date: .abbreviated, time: .omitted)) (\(modified.formatted(.relative(presentation: .named))))")
+                                    .font(.caption2)
+                                    .foregroundStyle(.secondary)
+                            }
+                        }
+
+                        Spacer()
+
+                        Button {
+                            if let cache = model.inspectedDevCache {
+                                let ctx = AIAdvisorItemContext.build(
+                                    kind: .developerCacheSubfolder,
+                                    displayName: sub.name,
+                                    url: sub.url,
+                                    sizeBytes: sub.sizeBytes,
+                                    isDirectory: sub.isDirectory,
+                                    ownerOrToolHint: "\(cache.tool) — \(cache.name)",
+                                    modifiedAt: sub.modifiedAt
+                                )
+                                model.askAIAdvisor(context: ctx)
+                            }
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.purple)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Ask AI Advisor about \(sub.name)")
+
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([sub.url])
+                        } label: {
+                            Image(systemName: "magnifyingglass.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Reveal in Finder")
+
+                        Text(Formatting.byteString(sub.sizeBytes))
+                            .font(.callout.monospacedDigit())
+                            .frame(minWidth: 74, alignment: .trailing)
+                    }
+                    .padding(.vertical, 2)
+                }
+                .listStyle(.inset)
+            }
+
+            Divider()
+
+            HStack(spacing: 8) {
+                Text("\(model.selectedDevCacheSubItemIDs.count) selected · \(Formatting.byteString(selectedSubBytes))")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Button("Select > 90 Days Old") {
+                    model.selectDevCacheSubfoldersOlderThan(days: 90)
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.inspectedDevCacheSubItems.isEmpty)
+
+                Button("Select All") {
+                    model.selectedDevCacheSubItemIDs = Set(model.inspectedDevCacheSubItems.map(\.id))
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.inspectedDevCacheSubItems.isEmpty)
+
+                Button("Select None") {
+                    model.selectedDevCacheSubItemIDs.removeAll()
+                }
+                .buttonStyle(.bordered)
+                .controlSize(.small)
+                .disabled(model.selectedDevCacheSubItemIDs.isEmpty)
+
+                Button("Move Selected to Trash", role: .destructive) {
+                    confirmTrash = true
+                }
+                .buttonStyle(.borderedProminent)
+                .tint(.red)
+                .controlSize(.small)
+                .disabled(model.selectedDevCacheSubItemIDs.isEmpty)
+
+                Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+            }
+        }
+        .padding(18)
+        .frame(width: 680, height: 480)
+        .confirmationDialog(
+            "Move \(model.selectedDevCacheSubItemIDs.count) subfolder item(s) (\(Formatting.byteString(selectedSubBytes))) to Trash?",
+            isPresented: $confirmTrash
+        ) {
+            Button("Move to Trash", role: .destructive) {
+                Task { await model.trashSelectedDevCacheSubfolders() }
+            }
+            Button("Cancel", role: .cancel) {}
         }
     }
 }
@@ -411,6 +787,31 @@ struct LaunchServicesView: View {
                                 .truncationMode(.middle)
                         }
                         Spacer()
+                        Button {
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .launchService,
+                                displayName: item.label,
+                                url: item.plistURL,
+                                sizeBytes: 0,
+                                isDirectory: false,
+                                ownerOrToolHint: "\(item.domain.rawValue)\(item.executablePath.map { " → \($0)" } ?? "")"
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        } label: {
+                            Image(systemName: "sparkles")
+                                .foregroundStyle(.purple)
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Ask AI Advisor what this background service does")
+
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([item.plistURL])
+                        } label: {
+                            Image(systemName: "magnifyingglass.circle")
+                        }
+                        .buttonStyle(.borderless)
+                        .help("Reveal plist in Finder")
+
                         Button("Remove", role: .destructive) {
                             Task { await model.removeLaunchService(item) }
                         }
