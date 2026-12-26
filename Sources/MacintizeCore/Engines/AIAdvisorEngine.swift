@@ -402,26 +402,67 @@ public struct AIAdvisorConfiguration: Codable, Sendable, Equatable {
     }
 }
 
+public enum AIModelCostTier: Int, Codable, Sendable, Equatable, Comparable {
+    case free = 0
+    case tier1 = 1
+    case tier2 = 2
+    case tier3 = 3
+    case tier4 = 4
+    case tier5 = 5
+
+    public static func < (lhs: AIModelCostTier, rhs: AIModelCostTier) -> Bool {
+        lhs.rawValue < rhs.rawValue
+    }
+
+    public var badge: String {
+        switch self {
+        case .free: return "Free"
+        case .tier1: return "$"
+        case .tier2: return "$$"
+        case .tier3: return "$$$"
+        case .tier4: return "$$$$"
+        case .tier5: return "$$$$$"
+        }
+    }
+
+    /// Maps blended USD per 1M tokens into a simple Free / $ – $$$$$ tier.
+    public static func fromBlendedPerMillionUSD(_ usd: Double) -> AIModelCostTier {
+        if usd <= 0.0001 { return .free }
+        if usd <= 0.25 { return .tier1 }
+        if usd <= 0.75 { return .tier2 }
+        if usd <= 2.50 { return .tier3 }
+        if usd <= 7.50 { return .tier4 }
+        return .tier5
+    }
+}
+
 public struct CuratedAIModelList: Sendable, Equatable {
     public let recommended: [String]
     public let otherTextModels: [String]
     public let rawFetchedCount: Int
     public let usedAppleIntelligence: Bool
+    public let costTiers: [String: AIModelCostTier]
 
     public init(
         recommended: [String],
         otherTextModels: [String],
         rawFetchedCount: Int,
-        usedAppleIntelligence: Bool
+        usedAppleIntelligence: Bool,
+        costTiers: [String: AIModelCostTier] = [:]
     ) {
         self.recommended = recommended
         self.otherTextModels = otherTextModels
         self.rawFetchedCount = rawFetchedCount
         self.usedAppleIntelligence = usedAppleIntelligence
+        self.costTiers = costTiers
     }
 
     public var totalKeptCount: Int {
         recommended.count + otherTextModels.count
+    }
+
+    public func costTier(for modelID: String, provider: AIAdvisorProvider) -> AIModelCostTier {
+        AIAdvisorEngine.estimatedCostTier(for: modelID, provider: provider, liveCostTiers: costTiers)
     }
 }
 
@@ -794,79 +835,177 @@ public enum AIAdvisorEngine {
         }
     }
 
+    /// Zero-latency cost-tier estimator (Free, $, $$, $$$, $$$$, $$$$$).
+    /// Uses live pricing when the provider's `/models` endpoint returned it, otherwise falls back
+    /// to an accurate local model-family estimator.
+    public static func estimatedCostTier(
+        for modelID: String,
+        provider: AIAdvisorProvider,
+        liveCostTiers: [String: AIModelCostTier] = [:]
+    ) -> AIModelCostTier {
+        if let live = liveCostTiers[modelID] {
+            return live
+        }
+        if provider == .appleIntelligence || provider == .localOpenAI {
+            return .free
+        }
+        let lower = modelID.lowercased()
+        if lower.hasSuffix(":free") || lower.contains("-free") || lower == "free" {
+            return .free
+        }
+
+        // Tier 5 ($$$$$) — heavy frontier models
+        let tier5Hints = ["opus", "ultra", "astra", "fable", "o1-", "/o1", "o3-", "/o3"]
+        if tier5Hints.contains(where: { lower.contains($0) }) {
+            return .tier5
+        }
+
+        // Tier 1 ($) — ultra-low-cost / lite / tiny / small open-weights & flash-lite
+        let tier1Hints = [
+            "flash-lite", "nano", "ministral", "mistral-small", "gpt-oss-20b",
+            "llama-4-scout", "llama-3.1-8b", "llama-3.2-", "gemma-3-", "gemma-4-26b",
+            "gemma-4-31b", "qwen-flash", "qwen3.8-flash", "qwen3.5-flash", "qwen3.6-",
+            "qwen3.5-35b", "qwen4-35b", "deepseek-v4-flash", "deepseek-v4.1-flash",
+            "deepseek-v3", "hy4-flash", "hy4.1-flash", "ling-", "glm-5.3-flash",
+            "mimo-", "minimax-m", "gpt-6-mini", "gpt-5-mini", "gpt-4o-mini", "gpt-4.1-mini",
+            "3b", "4b", "7b", "8b", "9b", "12b", "14b", "17b", "20b", "24b", "26b", "27b", "31b"
+        ]
+        if tier1Hints.contains(where: { lower.contains($0) }) {
+            return .tier1
+        }
+
+        // Tier 2 ($$) — standard fast models (flash, haiku, luna, mid-size open)
+        let tier2Hints = [
+            "flash", "haiku", "luna", "mini", "small", "scout", "maverick",
+            "llama-3.3-70b", "gpt-oss-120b", "sonar", "mistral-medium", "qwen", "deepseek", "auto"
+        ]
+        if tier2Hints.contains(where: { lower.contains($0) }) {
+            return .tier2
+        }
+
+        // Tier 3 ($$$) — mid-high general models
+        let tier3Hints = ["sonnet", "terra", "mistral-large", "codestral", "gpt-6", "gpt-5", "pro"]
+        if tier3Hints.contains(where: { lower.contains($0) }) {
+            return .tier3
+        }
+
+        // Tier 4 ($$$$) — reasoning / large flagship tiers
+        let tier4Hints = ["max", "large", "r1", "reasoning", "thinking"]
+        if tier4Hints.contains(where: { lower.contains($0) }) {
+            return .tier4
+        }
+
+        return .tier2
+    }
+
+    private static func sortByCostTier(
+        _ models: [String],
+        provider: AIAdvisorProvider,
+        liveCostTiers: [String: AIModelCostTier]
+    ) -> [String] {
+        models.enumerated()
+            .sorted { lhs, rhs in
+                let t0 = estimatedCostTier(for: lhs.element, provider: provider, liveCostTiers: liveCostTiers)
+                let t1 = estimatedCostTier(for: rhs.element, provider: provider, liveCostTiers: liveCostTiers)
+                if t0 != t1 { return t0 < t1 }
+                return lhs.offset < rhs.offset
+            }
+            .map(\.element)
+    }
+
     /// Queries the active provider's live `/models` endpoint, removes non-text / image / video /
-    /// audio / embedding / frontier-overkill models, and (when available) uses on-device Apple
-    /// Intelligence to rank the best fast, cost-effective models at the top.
+    /// audio / embedding / frontier-overkill models, assigns cost tiers, and (when available) uses
+    /// on-device Apple Intelligence to rank the best fast, cost-effective models at the top.
     public static func fetchCuratedModels(
         configuration: AIAdvisorConfiguration,
         apiKey: String?
     ) async throws -> CuratedAIModelList {
-        let raw = try await fetchAvailableModels(configuration: configuration, apiKey: apiKey)
+        let fetched = try await fetchAvailableModelsWithPricing(configuration: configuration, apiKey: apiKey)
         guard configuration.provider != .appleIntelligence else {
             return CuratedAIModelList(
-                recommended: raw,
+                recommended: fetched.models,
                 otherTextModels: [],
-                rawFetchedCount: raw.count,
-                usedAppleIntelligence: false
+                rawFetchedCount: fetched.models.count,
+                usedAppleIntelligence: false,
+                costTiers: fetched.liveCostTiers
             )
         }
-        return await curateFetchedModels(raw, for: configuration.provider)
+        return await curateFetchedModels(
+            fetched.models,
+            for: configuration.provider,
+            liveCostTiers: fetched.liveCostTiers
+        )
     }
 
     /// Two-stage model curator:
     /// 1. Deterministic pre-filter removing image, video, audio, embedding, robotics, and frontier-overkill models.
-    /// 2. Optional on-device Apple Intelligence ranking (strictly intersected with verified input IDs).
+    /// 2. Optional on-device Apple Intelligence ranking (strictly intersected with verified input IDs),
+    ///    ordered cheapest cost tier first within each section.
     public static func curateFetchedModels(
         _ rawModels: [String],
         for provider: AIAdvisorProvider,
+        liveCostTiers: [String: AIModelCostTier] = [:],
         allowOnDeviceRanking: Bool = true
     ) async -> CuratedAIModelList {
         let filtered = prefilterAdvisorTextModels(rawModels)
         let heuristic = heuristicPartition(filtered, for: provider)
 
+        let resolvedTiers: [String: AIModelCostTier] = Dictionary(
+            uniqueKeysWithValues: filtered.map { id in
+                (id, estimatedCostTier(for: id, provider: provider, liveCostTiers: liveCostTiers))
+            }
+        )
+
         guard allowOnDeviceRanking,
               filtered.count > 2,
               appleIntelligenceStatus().isAvailable else {
             return CuratedAIModelList(
-                recommended: heuristic.recommended,
-                otherTextModels: heuristic.others,
+                recommended: sortByCostTier(heuristic.recommended, provider: provider, liveCostTiers: resolvedTiers),
+                otherTextModels: sortByCostTier(heuristic.others, provider: provider, liveCostTiers: resolvedTiers),
                 rawFetchedCount: rawModels.count,
-                usedAppleIntelligence: false
+                usedAppleIntelligence: false,
+                costTiers: resolvedTiers
             )
         }
 
         if let aiRanked = await rankWithAppleIntelligence(candidates: filtered) {
             return CuratedAIModelList(
-                recommended: aiRanked.recommended,
-                otherTextModels: aiRanked.others,
+                recommended: sortByCostTier(aiRanked.recommended, provider: provider, liveCostTiers: resolvedTiers),
+                otherTextModels: sortByCostTier(aiRanked.others, provider: provider, liveCostTiers: resolvedTiers),
                 rawFetchedCount: rawModels.count,
-                usedAppleIntelligence: true
+                usedAppleIntelligence: true,
+                costTiers: resolvedTiers
             )
         }
 
         return CuratedAIModelList(
-            recommended: heuristic.recommended,
-            otherTextModels: heuristic.others,
+            recommended: sortByCostTier(heuristic.recommended, provider: provider, liveCostTiers: resolvedTiers),
+            otherTextModels: sortByCostTier(heuristic.others, provider: provider, liveCostTiers: resolvedTiers),
             rawFetchedCount: rawModels.count,
-            usedAppleIntelligence: false
+            usedAppleIntelligence: false,
+            costTiers: resolvedTiers
         )
     }
 
     /// Deterministic filter stripping image, video, audio, music, embedding, robotics, and heavy frontier models.
     public static func prefilterAdvisorTextModels(_ rawModels: [String]) -> [String] {
         let blockedSubstrings = [
-            // Image generation / editing
+            // Image generation / editing / vision-only utilities
             "nano-banana", "-image", "imagen", "flux", "bria/", "seedream", "sdxl",
             "dall-e", "stable-diffusion", "blur_background", "remove_background",
-            "erase_foreground", "fibo_edit", "/expand",
+            "erase_foreground", "fibo_edit", "/expand", "gpt-image", "chatgpt-image",
+            "pixtral", "llava", "internvl", "molmo", "florence", "kosmos", "colpali",
+            "clip-", "siglip", "controlnet", "upscale", "inpaint",
             // Video generation
             "veo-", "/veo", "ltx-", "seedance", "sora", "kling", "runway",
             // Audio / Music / Speech
-            "lyria", "transcribe", "whisper", "tts", "kokoro", "orpheus", "voxtral",
-            "realtime", "audio", "speech",
-            // Embeddings / Rerankers / Guardrails / OCR / Robotics / Computer-use
-            "embed", "bge-", "e5-", "rerank", "moderation", "guard", "aqa",
-            "robotics", "computer-use", "customtools", "ocr", "antigravity-preview",
+            "lyria", "transcribe", "whisper", "distil-whisper", "tts", "kokoro",
+            "orpheus", "voxtral", "realtime", "audio", "speech", "playai",
+            "cartesia", "suno",
+            // Embeddings / Rerankers / Guardrails / Moderation / Legacy completions / OCR / Robotics
+            "embed", "sentence-transformers/", "minilm", "bge-", "e5-", "voyage-",
+            "rerank", "moderation", "guard", "shieldgemma", "aqa", "babbage", "davinci",
+            "robotics", "computer-use", "customtools", "ocr", "antigravity-preview", "allam",
             // Overkill frontier / huge / slow tiers unnecessary for a 3-bullet storage advisor
             "opus", "astra", "fable", "ultra", "deep-research", "480b", "397b", "405b",
             "muse-glimmer", "-pro-preview", "-pro-0", "-v4-pro", "gemini-4-neon",
@@ -1006,9 +1145,16 @@ public enum AIAdvisorEngine {
         configuration: AIAdvisorConfiguration,
         apiKey: String?
     ) async throws -> [String] {
+        try await fetchAvailableModelsWithPricing(configuration: configuration, apiKey: apiKey).models
+    }
+
+    private static func fetchAvailableModelsWithPricing(
+        configuration: AIAdvisorConfiguration,
+        apiKey: String?
+    ) async throws -> (models: [String], liveCostTiers: [String: AIModelCostTier]) {
         let provider = configuration.provider
         if provider == .appleIntelligence {
-            return [provider.defaultModel]
+            return ([provider.defaultModel], [provider.defaultModel: .free])
         }
 
         let trimmedKey = apiKey?.trimmingCharacters(in: .whitespacesAndNewlines) ?? ""
@@ -1022,23 +1168,26 @@ public enum AIAdvisorEngine {
         )
 
         do {
-            let models: [String]
+            let result: (models: [String], liveCostTiers: [String: AIModelCostTier])
             switch provider {
             case .appleIntelligence:
-                models = [provider.defaultModel]
+                result = ([provider.defaultModel], [provider.defaultModel: .free])
             case .gemini:
-                models = try await fetchGeminiModels(apiKey: trimmedKey)
+                result = (try await fetchGeminiModels(apiKey: trimmedKey), [:])
             case .anthropic:
-                models = try await fetchAnthropicModels(apiKey: trimmedKey)
+                result = (try await fetchAnthropicModels(apiKey: trimmedKey), [:])
             case .openai, .perplexity, .openrouter, .groq, .together, .mistral, .deepinfra, .localOpenAI, .customOpenAI:
                 let listEndpoint = try deriveModelsEndpoint(from: configuration.endpointURLString)
-                models = try await fetchOpenAIModels(endpoint: listEndpoint, apiKey: trimmedKey.isEmpty ? nil : trimmedKey)
+                result = try await fetchOpenAIModelsWithPricing(
+                    endpoint: listEndpoint,
+                    apiKey: trimmedKey.isEmpty ? nil : trimmedKey
+                )
             }
             DiagnosticLogger.shared.info(
                 category: "AIAdvisor",
-                "Fetched \(models.count) model(s) from \(provider.shortName)."
+                "Fetched \(result.models.count) model(s) from \(provider.shortName) (\(result.liveCostTiers.count) with live pricing)."
             )
-            return models
+            return result
         } catch {
             DiagnosticLogger.shared.error(
                 category: "AIAdvisor",
@@ -1106,7 +1255,10 @@ public enum AIAdvisorEngine {
             .map { $0 }
     }
 
-    private static func fetchOpenAIModels(endpoint: URL, apiKey: String?) async throws -> [String] {
+    private static func fetchOpenAIModelsWithPricing(
+        endpoint: URL,
+        apiKey: String?
+    ) async throws -> (models: [String], liveCostTiers: [String: AIModelCostTier]) {
         var request = URLRequest(url: endpoint)
         request.httpMethod = "GET"
         request.timeoutInterval = 20
@@ -1127,9 +1279,53 @@ public enum AIAdvisorEngine {
             throw AIAdvisorError.malformedResponse("Unrecognized /models JSON shape.")
         }
 
-        let ids = entries.compactMap { $0["id"] as? String }
-        return Array(Set(ids))
+        var ids: [String] = []
+        var liveTiers: [String: AIModelCostTier] = [:]
+        for entry in entries {
+            guard let id = entry["id"] as? String else { continue }
+            ids.append(id)
+            if let pricing = entry["pricing"] as? [String: Any],
+               let blendedUSDPerMillion = parseBlendedPerMillionUSD(from: pricing) {
+                liveTiers[id] = AIModelCostTier.fromBlendedPerMillionUSD(blendedUSDPerMillion)
+            }
+        }
+        let uniqueSorted = Array(Set(ids))
             .sorted { $0.localizedStandardCompare($1) == .orderedAscending }
+        return (uniqueSorted, liveTiers)
+    }
+
+    private static func parseNumericValue(_ raw: Any?) -> Double? {
+        if let num = raw as? Double { return num }
+        if let num = raw as? Int { return Double(num) }
+        if let str = raw as? String { return Double(str.trimmingCharacters(in: .whitespacesAndNewlines)) }
+        return nil
+    }
+
+    /// Parses live per-token or per-million-token pricing from OpenRouter, Together AI, or DeepInfra
+    /// `/models` JSON objects without requiring any extra HTTP requests.
+    private static func parseBlendedPerMillionUSD(from pricing: [String: Any]) -> Double? {
+        // OpenRouter: `prompt` & `completion` in USD per token (strings or numbers)
+        if let prompt = parseNumericValue(pricing["prompt"]),
+           let completion = parseNumericValue(pricing["completion"]),
+           prompt >= 0, completion >= 0 {
+            let avg = (prompt + completion) / 2.0
+            return avg < 0.01 ? avg * 1_000_000.0 : avg
+        }
+        // Together AI / OpenAI-compat extensions: `input` & `output` (typically USD per 1M tokens)
+        if let input = parseNumericValue(pricing["input"]),
+           let output = parseNumericValue(pricing["output"]),
+           input >= 0, output >= 0 {
+            let avg = (input + output) / 2.0
+            return avg < 0.001 ? avg * 1_000_000.0 : avg
+        }
+        // DeepInfra: `cents_per_input_token` & `cents_per_output_token`
+        if let centsIn = parseNumericValue(pricing["cents_per_input_token"]),
+           let centsOut = parseNumericValue(pricing["cents_per_output_token"]),
+           centsIn >= 0, centsOut >= 0 {
+            let avgCentsPerToken = (centsIn + centsOut) / 2.0
+            return (avgCentsPerToken / 100.0) * 1_000_000.0
+        }
+        return nil
     }
 
     private static func dispatch(

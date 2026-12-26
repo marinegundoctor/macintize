@@ -829,6 +829,8 @@ struct DiagnosticsAndV31UpdatesTests {
             "Bria/remove_background",
             "BAAI/bge-m3",
             "intfloat/e5-large-v2",
+            "sentence-transformers/all-MiniLM-L6-v2",
+            "sentence-transformers/paraphrase-MiniLM-L6-v2",
             "Lightricks/LTX-2.5-Fast",
             "gemini-robotics-er-2-preview",
             "anthropic/claude-opus-5-5",
@@ -851,7 +853,35 @@ struct DiagnosticsAndV31UpdatesTests {
         #expect(!kept.contains("black-forest-labs/FLUX-2-pro"))
         #expect(!kept.contains("Bria/remove_background"))
         #expect(!kept.contains("BAAI/bge-m3"))
+        #expect(!kept.contains("sentence-transformers/all-MiniLM-L6-v2"))
         #expect(!kept.contains("anthropic/claude-opus-5-5"))
+    }
+
+    @Test("Cost tiers map Free through $$$$$ and sort cheapest first")
+    func costTierBadgesAndSorting() async {
+        #expect(AIModelCostTier.fromBlendedPerMillionUSD(0).badge == "Free")
+        #expect(AIModelCostTier.fromBlendedPerMillionUSD(0.10).badge == "$")
+        #expect(AIModelCostTier.fromBlendedPerMillionUSD(0.50).badge == "$$")
+        #expect(AIModelCostTier.fromBlendedPerMillionUSD(1.50).badge == "$$$")
+        #expect(AIModelCostTier.fromBlendedPerMillionUSD(5.00).badge == "$$$$")
+        #expect(AIModelCostTier.fromBlendedPerMillionUSD(15.0).badge == "$$$$$")
+
+        #expect(AIAdvisorEngine.estimatedCostTier(for: "on-device", provider: .appleIntelligence) == .free)
+        #expect(AIAdvisorEngine.estimatedCostTier(for: "gemini-3.5-flash-lite", provider: .gemini) == .tier1)
+        #expect(AIAdvisorEngine.estimatedCostTier(for: "gemini-3.8-flash", provider: .gemini) == .tier2)
+
+        let curated = await AIAdvisorEngine.curateFetchedModels(
+            ["anthropic/claude-sonnet-5", "gemini-3.8-flash", "gemini-3.5-flash-lite"],
+            for: .openrouter,
+            liveCostTiers: [
+                "anthropic/claude-sonnet-5": .tier3,
+                "gemini-3.8-flash": .tier2,
+                "gemini-3.5-flash-lite": .tier1
+            ],
+            allowOnDeviceRanking: false
+        )
+        #expect(curated.recommended.first == "gemini-3.5-flash-lite")
+        #expect(curated.recommended.last == "anthropic/claude-sonnet-5")
     }
 }
 

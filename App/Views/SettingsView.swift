@@ -232,6 +232,60 @@ struct SettingsView: View {
                     Text("Strictly on-demand and read-only. Never reads file contents, automatically redacts /Users/<you> to ~, and stores API keys exclusively in your local macOS Keychain.")
                         .font(type.subtitle)
                         .foregroundStyle(.secondary)
+
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "apple.intelligence")
+                            .font(.system(size: 16, weight: .semibold))
+                            .foregroundStyle(.purple)
+                            .padding(.top, 2)
+
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack(spacing: 6) {
+                                Text("Recommended: Apple Intelligence (On-Device)")
+                                    .font(type.body.weight(.semibold))
+                                if model.aiAdvisorProvider == .appleIntelligence && appleStatus.isAvailable {
+                                    Text("Active")
+                                        .font(.caption2.weight(.semibold))
+                                        .padding(.horizontal, 6)
+                                        .padding(.vertical, 2)
+                                        .background(Color.green.opacity(0.18), in: Capsule())
+                                        .foregroundStyle(.green)
+                                }
+                            }
+
+                            HStack(spacing: 6) {
+                                Label("Free", systemImage: "dollarsign.circle")
+                                Text("·")
+                                Label("100% Local", systemImage: "lock.shield")
+                                Text("·")
+                                Label("No Account or API Key", systemImage: "bolt.fill")
+                            }
+                            .font(type.footnote.weight(.medium))
+                            .foregroundStyle(.purple)
+
+                            Text("Fast, private, and requires zero setup—everything stays on your Mac.")
+                                .font(type.footnote)
+                                .foregroundStyle(.secondary)
+                        }
+
+                        Spacer(minLength: 8)
+
+                        if model.aiAdvisorProvider != .appleIntelligence && appleStatus.isAvailable {
+                            Button("Use On-Device") {
+                                model.setAIAdvisorProvider(.appleIntelligence)
+                                syncAIEditorFields(for: .appleIntelligence)
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .tint(.purple)
+                            .controlSize(.small)
+                        }
+                    }
+                    .padding(10)
+                    .background(Color.purple.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
+                    .overlay(
+                        RoundedRectangle(cornerRadius: 8)
+                            .stroke(Color.purple.opacity(0.22), lineWidth: 1)
+                    )
                 }
 
                 Section("Provider & Model") {
@@ -277,7 +331,8 @@ struct SettingsView: View {
                                     if !curated.recommended.isEmpty {
                                         Section("Recommended for Advisor (\(curated.recommended.count))") {
                                             ForEach(curated.recommended, id: \.self) { rec in
-                                                Button(rec) {
+                                                let tier = curated.costTier(for: rec, provider: model.aiAdvisorProvider)
+                                                Button("\(rec)  (\(tier.badge))") {
                                                     draftModel = rec
                                                     model.setAIModel(rec, for: model.aiAdvisorProvider)
                                                 }
@@ -287,7 +342,8 @@ struct SettingsView: View {
                                     if !curated.otherTextModels.isEmpty {
                                         Section("Other Compatible Text Models (\(curated.otherTextModels.count))") {
                                             ForEach(curated.otherTextModels, id: \.self) { other in
-                                                Button(other) {
+                                                let tier = curated.costTier(for: other, provider: model.aiAdvisorProvider)
+                                                Button("\(other)  (\(tier.badge))") {
                                                     draftModel = other
                                                     model.setAIModel(other, for: model.aiAdvisorProvider)
                                                 }
@@ -295,9 +351,15 @@ struct SettingsView: View {
                                         }
                                     }
                                 } else if !model.aiAdvisorProvider.suggestedModels.isEmpty {
+                                    let sortedSuggested = model.aiAdvisorProvider.suggestedModels.sorted { lhs, rhs in
+                                        let t0 = AIAdvisorEngine.estimatedCostTier(for: lhs, provider: model.aiAdvisorProvider)
+                                        let t1 = AIAdvisorEngine.estimatedCostTier(for: rhs, provider: model.aiAdvisorProvider)
+                                        return t0 < t1
+                                    }
                                     Section("Recommended Fast Models") {
-                                        ForEach(model.aiAdvisorProvider.suggestedModels, id: \.self) { suggested in
-                                            Button(suggested) {
+                                        ForEach(sortedSuggested, id: \.self) { suggested in
+                                            let tier = AIAdvisorEngine.estimatedCostTier(for: suggested, provider: model.aiAdvisorProvider)
+                                            Button("\(suggested)  (\(tier.badge))") {
                                                 draftModel = suggested
                                                 model.setAIModel(suggested, for: model.aiAdvisorProvider)
                                             }
@@ -356,6 +418,25 @@ struct SettingsView: View {
                         Text(note)
                             .font(type.footnote)
                             .foregroundStyle(.secondary)
+                    }
+
+                    if model.aiAdvisorProvider != .appleIntelligence && model.aiAdvisorProvider != .localOpenAI {
+                        HStack(alignment: .top, spacing: 8) {
+                            Image(systemName: "info.circle")
+                                .font(type.subtitle)
+                                .foregroundStyle(.secondary)
+                                .padding(.top, 1)
+                            VStack(alignment: .leading, spacing: 3) {
+                                Text("About Model Choice & Cost ($ – $$$$$)")
+                                    .font(type.footnote.weight(.semibold))
+                                Text("Any modern small or flash model ($–$$) is just as capable as a larger one for explaining macOS files—though you're free to pick any model you prefer. Each lookup uses only ~500–800 tokens total, so $ models cost pennies per thousand clicks and even $$ models are a tiny fraction of a cent.")
+                                    .font(type.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(9)
+                        .background(Color.secondary.opacity(0.08), in: RoundedRectangle(cornerRadius: 8))
                     }
                 }
 
