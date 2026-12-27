@@ -74,6 +74,8 @@ public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
     public let lastUsedDate: Date?
     public let teamIdentifier: String?
     public let homebrewCaskToken: String?
+    public let appCategory: String?
+    public let copyrightText: String?
 
     public init(
         id: String? = nil,
@@ -90,7 +92,9 @@ public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
         lastModified: Date?,
         lastUsedDate: Date? = nil,
         teamIdentifier: String? = nil,
-        homebrewCaskToken: String? = nil
+        homebrewCaskToken: String? = nil,
+        appCategory: String? = nil,
+        copyrightText: String? = nil
     ) {
         self.id = id ?? bundleURL.path
         self.name = name
@@ -107,6 +111,8 @@ public struct InstalledApp: Identifiable, Hashable, Codable, Sendable {
         self.lastUsedDate = lastUsedDate
         self.teamIdentifier = teamIdentifier
         self.homebrewCaskToken = homebrewCaskToken
+        self.appCategory = appCategory
+        self.copyrightText = copyrightText
     }
 }
 
@@ -395,30 +401,101 @@ public struct ThinningReport: Codable, Sendable, Equatable {
 public struct BrewPackage: Identifiable, Hashable, Codable, Sendable {
     public let id: String
     public let name: String
+    public let displayName: String
     public let version: String
     public let latestVersion: String?
     public let isCask: Bool
     public let isOutdated: Bool
     public let descriptionText: String
     public let sizeBytes: Int64
+    public let homepage: String?
+    public let tap: String
+    public let license: String?
+    public let installedDate: Date?
+    public let installedOnRequest: Bool
+    public let dependencies: [String]
+    public let dependents: [String]
+    public let caveats: String?
+    public let autoUpdates: Bool
+    public let isPinned: Bool
+    public let isDeprecated: Bool
+    public let installPaths: [String]
+    public let linkedAppPath: String?
+    public let zapTargets: [String]
+
+    public var linkedAppURL: URL? {
+        linkedAppPath.map { URL(fileURLWithPath: $0) }
+    }
 
     public init(
         name: String,
+        displayName: String? = nil,
         version: String,
         latestVersion: String? = nil,
         isCask: Bool,
         isOutdated: Bool = false,
         descriptionText: String = "",
-        sizeBytes: Int64 = 0
+        sizeBytes: Int64 = 0,
+        homepage: String? = nil,
+        tap: String = "",
+        license: String? = nil,
+        installedDate: Date? = nil,
+        installedOnRequest: Bool = true,
+        dependencies: [String] = [],
+        dependents: [String] = [],
+        caveats: String? = nil,
+        autoUpdates: Bool = false,
+        isPinned: Bool = false,
+        isDeprecated: Bool = false,
+        installPaths: [String] = [],
+        linkedAppPath: String? = nil,
+        zapTargets: [String] = []
     ) {
         self.id = "\(isCask ? "cask" : "formula"):\(name)"
         self.name = name
+        self.displayName = (displayName?.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty == false) ? displayName! : name
         self.version = version
         self.latestVersion = latestVersion
         self.isCask = isCask
         self.isOutdated = isOutdated
         self.descriptionText = descriptionText
         self.sizeBytes = sizeBytes
+        self.homepage = homepage
+        self.tap = tap
+        self.license = license
+        self.installedDate = installedDate
+        self.installedOnRequest = installedOnRequest
+        self.dependencies = dependencies
+        self.dependents = dependents
+        self.caveats = caveats
+        self.autoUpdates = autoUpdates
+        self.isPinned = isPinned
+        self.isDeprecated = isDeprecated
+        self.installPaths = installPaths
+        self.linkedAppPath = linkedAppPath
+        self.zapTargets = zapTargets
+    }
+}
+
+public struct BrewCleanupReport: Sendable, Equatable {
+    public let succeeded: Bool
+    public let removedItemCount: Int
+    public let bytesFreed: Int64
+    public let detailMessage: String
+    public let rawOutput: String
+
+    public init(
+        succeeded: Bool,
+        removedItemCount: Int,
+        bytesFreed: Int64,
+        detailMessage: String,
+        rawOutput: String
+    ) {
+        self.succeeded = succeeded
+        self.removedItemCount = removedItemCount
+        self.bytesFreed = bytesFreed
+        self.detailMessage = detailMessage
+        self.rawOutput = rawOutput
     }
 }
 

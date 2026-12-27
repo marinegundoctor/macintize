@@ -82,7 +82,8 @@ if [[ ! -d "$APP_PATH" ]]; then
 fi
 
 PLIST_VERSION="$(defaults read "$APP_PATH/Contents/Info.plist" CFBundleShortVersionString)"
-if [[ "$PLIST_VERSION" != "$VERSION" ]]; then
+BASE_VERSION="${VERSION%%-*}"
+if [[ "$PLIST_VERSION" != "$VERSION" && "$PLIST_VERSION" != "$BASE_VERSION" ]]; then
   echo "Version mismatch: Info.plist=${PLIST_VERSION}, MacintizeConstants=${VERSION}" >&2
   exit 1
 fi

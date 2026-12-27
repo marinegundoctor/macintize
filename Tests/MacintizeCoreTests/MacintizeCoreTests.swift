@@ -883,6 +883,61 @@ struct DiagnosticsAndV31UpdatesTests {
         #expect(curated.recommended.first == "gemini-3.5-flash-lite")
         #expect(curated.recommended.last == "anthropic/claude-sonnet-5")
     }
+
+    @Test("SemVer pre-release comparison orders beta builds before stable release")
+    func semVerPrereleaseOrdering() {
+        #expect(UpdateChecker.isVersion("3.2.0-beta.1", newerThan: "3.1.7"))
+        #expect(UpdateChecker.isVersion("3.2.0-beta.2", newerThan: "3.2.0-beta.1"))
+        #expect(UpdateChecker.isVersion("3.2.0-beta.10", newerThan: "3.2.0-beta.2"))
+        #expect(UpdateChecker.isVersion("3.2.0", newerThan: "3.2.0-beta.10"))
+        #expect(!UpdateChecker.isVersion("3.2.0-beta.1", newerThan: "3.2.0"))
+        #expect(!UpdateChecker.isVersion("3.2.0-beta.1", newerThan: "3.2.0-beta.1"))
+    }
+
+    @Test("Homebrew cleanup and autoremove output parsers report accurate counts and bytes")
+    func homebrewOutputParsers() {
+        let clean = HomebrewEngine.parseCleanupOutput("", measuredDeltaBytes: 0)
+        #expect(clean.removedCount == 0)
+        #expect(clean.bytesFreed == 0)
+
+        let sample = """
+        Removing: /opt/homebrew/Cellar/foo/1.0... (42 files, 12.5MB)
+        Removing: /Users/example/Library/Caches/Homebrew/downloads/bar.tar.gz... (15.2MB)
+        Pruned 3 symbolic links from /opt/homebrew
+        ==> This operation has freed approximately 412.6MB of disk space.
+        """
+        let parsed = HomebrewEngine.parseCleanupOutput(sample, measuredDeltaBytes: 500_000)
+        #expect(parsed.removedCount == 3)
+        #expect(parsed.bytesFreed >= 412_000_000)
+
+        let autoremoveSample = """
+        Warning: some notice
+        ==> Would uninstall 2 unused formulae:
+        libpng freetype
+        """
+        let unused = HomebrewEngine.parseAutoremoveOutput(autoremoveSample)
+        #expect(unused == ["freetype", "libpng"])
+    }
+
+    @Test("App category humanization, one-liner condensation, and description cache round-trip")
+    func appDescriptionsAndCache() throws {
+        #expect(AppInventoryScanner.humanizeCategory("public.app-category.developer-tools") == "Developer Tools")
+        #expect(AppInventoryScanner.humanizeCategory("public.app-category.graphics-and-design") == "Graphics and Design")
+        #expect(AppInventoryScanner.humanizeCategory("") == nil)
+
+        let rawStoreDesc = "Fast, private password manager for your Mac. Syncs seamlessly across devices.\n• Feature one"
+        #expect(AppDescriptionService.condenseOneLiner(rawStoreDesc) == "Fast, private password manager for your Mac.")
+
+        let tempURL = FileManager.default.temporaryDirectory
+            .appendingPathComponent("macintize-desc-cache-\(UUID().uuidString).json")
+        defer { try? FileManager.default.removeItem(at: tempURL) }
+
+        let entry = AppDescriptionEntry(summary: "Audio editor and recorder", source: .appleIntelligence)
+        AppDescriptionService.saveCache(["org.example.app|1.0": entry], to: tempURL)
+        let loaded = AppDescriptionService.loadCache(from: tempURL)
+        #expect(loaded["org.example.app|1.0"]?.summary == "Audio editor and recorder")
+        #expect(loaded["org.example.app|1.0"]?.source == .appleIntelligence)
+    }
 }
 
 private extension Data {

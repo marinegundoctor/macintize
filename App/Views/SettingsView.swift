@@ -140,6 +140,13 @@ struct SettingsView: View {
                         get: { model.autoCheckUpdates },
                         set: { model.setAutoCheckUpdates($0) }
                     ))
+                    Toggle("Include beta pre-releases when checking for updates", isOn: Binding(
+                        get: { model.includeBetaUpdates },
+                        set: { model.setIncludeBetaUpdates($0) }
+                    ))
+                    Text("Beta builds carry pre-release tags like v3.2.0-beta.1 and are separate from the stable release channel.")
+                        .font(type.footnote)
+                        .foregroundStyle(.secondary)
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text("Current version: v\(MacintizeConstants.version)")
@@ -224,7 +231,7 @@ struct SettingsView: View {
 
     private var aiAdvisorTab: some View {
         Form {
-                Section("AI Storage Advisor (Opt-In)") {
+                Section("AI Storage Advisor") {
                     Toggle("Enable Ask AI buttons across macintize", isOn: Binding(
                         get: { model.aiAdvisorEnabled },
                         set: { model.setAIAdvisorEnabled($0) }

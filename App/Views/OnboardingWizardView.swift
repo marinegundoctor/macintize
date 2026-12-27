@@ -4,6 +4,8 @@ import SwiftUI
 
 struct OnboardingWizardView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.appTypography) private var type
+    @State private var wizardPage: Int = 0
     @State private var startTourAfterClose = true
     @State private var isChecking = false
 
@@ -11,22 +13,118 @@ struct OnboardingWizardView: View {
         model.doctorReport?.hasFullDiskAccess == true
     }
 
+    private var appleStatus: AppleIntelligenceStatus {
+        AIAdvisorEngine.appleIntelligenceStatus()
+    }
+
     var body: some View {
-        VStack(alignment: .leading, spacing: 16) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(spacing: 14) {
                 Image(nsImage: NSApp.applicationIconImage)
                     .resizable()
-                    .frame(width: 56, height: 56)
-                VStack(alignment: .leading, spacing: 4) {
-                    Text("Welcome to macintize")
+                    .frame(width: 54, height: 54)
+                VStack(alignment: .leading, spacing: 3) {
+                    Text(wizardPage == 0 ? "Welcome to macintize" : "Meet Your Local AI Storage Advisor")
                         .font(.title2.weight(.semibold))
-                    Text("Permissions & Setup Wizard")
+                    Text(wizardPage == 0 ? "Step 1 of 2 · Permissions & Updates" : "Step 2 of 2 · On-Device Apple Intelligence")
                         .font(.subheadline)
                         .foregroundStyle(.secondary)
                 }
                 Spacer()
+                HStack(spacing: 6) {
+                    Circle()
+                        .fill(wizardPage == 0 ? Color.accentColor : Color.secondary.opacity(0.3))
+                        .frame(width: 7, height: 7)
+                    Circle()
+                        .fill(wizardPage == 1 ? Color.purple : Color.secondary.opacity(0.3))
+                        .frame(width: 7, height: 7)
+                }
             }
 
+            Divider()
+
+            ScrollView(.vertical, showsIndicators: true) {
+                if wizardPage == 0 {
+                    permissionsPage
+                } else {
+                    aiShowcasePage
+                }
+            }
+            .layoutPriority(1)
+
+            Divider()
+
+            HStack(spacing: 10) {
+                if wizardPage == 0 {
+                    if !hasFullDiskAccess {
+                        Button {
+                            isChecking = true
+                            Task {
+                                await model.refreshDoctor()
+                                isChecking = false
+                            }
+                        } label: {
+                            if isChecking {
+                                ProgressView()
+                                    .controlSize(.small)
+                            } else {
+                                Text("Check Again")
+                            }
+                        }
+                        .buttonStyle(.bordered)
+                        .fixedSize()
+                        .disabled(isChecking)
+
+                        Button("Open System Settings") {
+                            model.markExpectingRestartForPermissions()
+                            model.openFullDiskAccessSettings()
+                        }
+                        .buttonStyle(.bordered)
+                        .fixedSize()
+                    }
+                    Spacer()
+                    Button("Next: AI Storage Advisor →") {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            wizardPage = 1
+                        }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .fixedSize()
+                } else {
+                    Button("← Back") {
+                        withAnimation(.easeInOut(duration: 0.18)) {
+                            wizardPage = 0
+                        }
+                    }
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+
+                    Spacer()
+
+                    Button("Finish Without Tour") {
+                        model.completeOnboarding(startTour: false)
+                    }
+                    .buttonStyle(.bordered)
+                    .fixedSize()
+
+                    Button(startTourAfterClose ? "Start Guided Tour" : "Get Started") {
+                        model.completeOnboarding(startTour: startTourAfterClose)
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .fixedSize()
+                }
+            }
+        }
+        .padding(24)
+        .frame(width: 620, height: 610)
+        .environment(\.appTypography, model.typography)
+        .task {
+            await model.refreshDoctor()
+        }
+    }
+
+    private var permissionsPage: some View {
+        VStack(alignment: .leading, spacing: 14) {
             // Live Full Disk Access status banner
             HStack(spacing: 10) {
                 Circle()
@@ -56,24 +154,12 @@ struct OnboardingWizardView: View {
 
             if hasFullDiskAccess {
                 VStack(alignment: .leading, spacing: 8) {
-                    Text("You're all set!")
+                    Text("Permissions are all set!")
                         .font(.headline)
-                    Text("Full Disk Access is active (notice the green dot in the bottom-left corner). Take the quick guided tour to see where every tool lives and how the safety options work.")
+                    Text("Full Disk Access is active (notice the green dot in the bottom-left corner). Click Next to preview macintize's built-in local AI Storage Advisor.")
                         .font(.callout)
                         .foregroundStyle(.secondary)
                         .fixedSize(horizontal: false, vertical: true)
-
-                    VStack(alignment: .leading, spacing: 3) {
-                        Toggle("Check for updates automatically (opt-in)", isOn: Binding(
-                            get: { model.autoCheckUpdates },
-                            set: { model.setAutoCheckUpdates($0) }
-                        ))
-                        .font(.callout)
-                        Text("Queries GitHub Releases at most once per day. No telemetry or tracking.")
-                            .font(.caption2)
-                            .foregroundStyle(.secondary)
-                    }
-                    .padding(.top, 6)
                 }
             } else {
                 VStack(alignment: .leading, spacing: 10) {
@@ -113,78 +199,123 @@ struct OnboardingWizardView: View {
                     .padding(10)
                     .background(RoundedRectangle(cornerRadius: 8).fill(Color.primary.opacity(0.05)))
                 }
-
-                Toggle("Start Guided Tour after closing", isOn: $startTourAfterClose)
-                    .font(.callout)
-
-                VStack(alignment: .leading, spacing: 2) {
-                    Toggle("Check for updates automatically (opt-in)", isOn: Binding(
-                        get: { model.autoCheckUpdates },
-                        set: { model.setAutoCheckUpdates($0) }
-                    ))
-                    .font(.callout)
-                    Text("Queries GitHub Releases at most once per day. No telemetry or tracking.")
-                        .font(.caption2)
-                        .foregroundStyle(.secondary)
-                }
             }
-
-            Spacer(minLength: 0)
 
             Divider()
 
-            HStack(spacing: 10) {
-                if hasFullDiskAccess {
-                    Button("Skip Tour") {
-                        model.completeOnboarding(startTour: false)
-                    }
-                    .buttonStyle(.bordered)
-                    .fixedSize()
-                    Spacer()
-                    Button("Start Guided Tour") {
-                        model.completeOnboarding(startTour: true)
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .fixedSize()
-                } else {
-                    Button("Continue in Limited Mode") {
-                        model.completeOnboarding(startTour: startTourAfterClose)
-                    }
-                    .buttonStyle(.bordered)
-                    .fixedSize()
-                    Spacer()
-                    Button {
-                        isChecking = true
-                        Task {
-                            await model.refreshDoctor()
-                            isChecking = false
-                        }
-                    } label: {
-                        if isChecking {
-                            ProgressView()
-                                .controlSize(.small)
-                        } else {
-                            Text("Check Again")
-                        }
-                    }
-                    .buttonStyle(.bordered)
-                    .fixedSize()
-                    .disabled(isChecking)
+            VStack(alignment: .leading, spacing: 6) {
+                Toggle("Check for updates automatically (opt-in)", isOn: Binding(
+                    get: { model.autoCheckUpdates },
+                    set: { model.setAutoCheckUpdates($0) }
+                ))
+                .font(.callout)
+                Text("Queries GitHub Releases at most once per day. Never auto-downloads or sends telemetry.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
 
-                    Button("Open System Settings") {
-                        model.markExpectingRestartForPermissions()
-                        model.openFullDiskAccessSettings()
-                    }
-                    .buttonStyle(.borderedProminent)
-                    .fixedSize()
+                if model.autoCheckUpdates || MacintizeConstants.isPrereleaseBuild {
+                    Toggle("Include beta pre-releases", isOn: Binding(
+                        get: { model.includeBetaUpdates },
+                        set: { model.setIncludeBetaUpdates($0) }
+                    ))
+                    .font(.callout)
+                    .padding(.top, 2)
                 }
             }
         }
-        .padding(24)
-        .frame(width: 560, height: 565)
-        .task {
-            await model.refreshDoctor()
+        .padding(.vertical, 4)
+        .padding(.trailing, 6)
+    }
+
+    private var aiShowcasePage: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            benefitCard(
+                icon: "sparkles",
+                tint: .purple,
+                title: "Plain-English File, Cache & App Explanations",
+                body: "Unsure if a Library folder, Developer Cache, LaunchAgent, or Homebrew package is safe to remove? Click Ask AI anywhere for a clear breakdown—plus automatic one-line descriptions right beneath your installed apps."
+            )
+
+            benefitCard(
+                icon: "lock.shield.fill",
+                tint: .green,
+                title: "100% Local on Your Mac with Apple Intelligence",
+                body: "macintize uses Apple's built-in on-device model by default: completely free, fast, zero accounts or API keys, and zero network requests. Your data never leaves this Mac. It is strictly read-only and never deletes files."
+            )
+
+            benefitCard(
+                icon: "slider.horizontal.3",
+                tint: .blue,
+                title: "Switch Providers or Models Anytime",
+                body: "Prefer Google Gemini, Anthropic Claude, OpenAI, DeepInfra, OpenRouter, or a local Ollama / LM Studio / MLX server? You can change your provider, pick any model (with $–$$$$$ cost badges), or adjust fallback behavior anytime in Settings → AI Advisor."
+            )
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 8) {
+                if appleStatus.isAvailable {
+                    Toggle(isOn: Binding(
+                        get: { model.aiAdvisorEnabled },
+                        set: { model.setAIAdvisorEnabled($0) }
+                    )) {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Enable AI Storage Advisor (On-Device Apple Intelligence)")
+                                .font(.callout.weight(.semibold))
+                            Text("Free · 100% local · No API key. Uncheck here anytime if you prefer to turn off all AI features.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .toggleStyle(.switch)
+                } else {
+                    HStack(alignment: .top, spacing: 10) {
+                        Image(systemName: "info.circle.fill")
+                            .foregroundStyle(.orange)
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text("Apple Intelligence isn't ready on this Mac")
+                                .font(.callout.weight(.semibold))
+                            Text(appleStatus.unavailableReason ?? "Enable Apple Intelligence in System Settings, or configure your own API key later in Settings → AI Advisor.")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+                }
+            }
+            .padding(12)
+            .background(RoundedRectangle(cornerRadius: 10).fill(Color.purple.opacity(0.08)))
+            .overlay(
+                RoundedRectangle(cornerRadius: 10)
+                    .stroke(Color.purple.opacity(0.24), lineWidth: 1)
+            )
+
+            Toggle("Start the interactive Guided Tour after setup", isOn: $startTourAfterClose)
+                .font(.callout)
+                .padding(.top, 2)
         }
+        .padding(.vertical, 4)
+        .padding(.trailing, 6)
+    }
+
+    private func benefitCard(icon: String, tint: Color, title: String, body: String) -> some View {
+        HStack(alignment: .top, spacing: 12) {
+            Image(systemName: icon)
+                .font(.system(size: 18, weight: .semibold))
+                .foregroundStyle(tint)
+                .frame(width: 36, height: 36)
+                .background(RoundedRectangle(cornerRadius: 9).fill(tint.opacity(0.14)))
+            VStack(alignment: .leading, spacing: 3) {
+                Text(title)
+                    .font(.callout.weight(.semibold))
+                Text(body)
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+        }
+        .padding(11)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
     }
 
     private func wizardStepRow(number: String, text: String) -> some View {
@@ -198,5 +329,12 @@ struct OnboardingWizardView: View {
                 .font(.callout)
                 .fixedSize(horizontal: false, vertical: true)
         }
+    }
+}
+
+private extension AppleIntelligenceStatus {
+    var unavailableReason: String? {
+        if case let .unavailable(reason) = self { return reason }
+        return nil
     }
 }

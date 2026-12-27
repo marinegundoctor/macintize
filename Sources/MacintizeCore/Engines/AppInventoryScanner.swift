@@ -2,6 +2,9 @@ import AppKit
 import CoreServices
 import Foundation
 import Security
+#if canImport(FoundationModels)
+import FoundationModels
+#endif
 
 public enum AppInventoryScanner {
     public static func defaultSearchDirectories() -> [URL] {
@@ -170,6 +173,10 @@ public enum AppInventoryScanner {
         let installedDate = bundleValues?.addedToDirectoryDate ?? mdDateAdded ?? bundleValues?.creationDate
         let updatedDate = plistModified ?? bundleValues?.contentModificationDate
         let teamID = readTeamIdentifier(at: resolvedURL)
+        let appCategory = humanizeCategory(info["LSApplicationCategoryType"] as? String)
+        let rawCopyright = ((info["NSHumanReadableCopyright"] as? String) ?? (info["CFBundleGetInfoString"] as? String))?
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        let copyrightText = rawCopyright.flatMap { $0.isEmpty ? nil : String($0.prefix(120)) }
 
         return InstalledApp(
             name: rawName,
@@ -185,8 +192,32 @@ public enum AppInventoryScanner {
             lastModified: updatedDate,
             lastUsedDate: mdLastUsed,
             teamIdentifier: teamID,
-            homebrewCaskToken: caskToken
+            homebrewCaskToken: caskToken,
+            appCategory: appCategory,
+            copyrightText: copyrightText
         )
+    }
+
+    public static func humanizeCategory(_ raw: String?) -> String? {
+        guard let trimmed = raw?.trimmingCharacters(in: .whitespacesAndNewlines),
+              !trimmed.isEmpty else {
+            return nil
+        }
+        let prefix = "public.app-category."
+        let stripped = trimmed.hasPrefix(prefix) ? String(trimmed.dropFirst(prefix.count)) : trimmed
+        let spaced = stripped
+            .replacingOccurrences(of: "-", with: " ")
+            .replacingOccurrences(of: "_", with: " ")
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !spaced.isEmpty else { return nil }
+        return spaced
+            .split(separator: " ")
+            .map { word in
+                let lower = word.lowercased()
+                if lower == "and" || lower == "of" { return lower }
+                return lower.prefix(1).uppercased() + lower.dropFirst()
+            }
+            .joined(separator: " ")
     }
 
     public static func resolveApp(identifierOrPath: String, in directories: [URL] = defaultSearchDirectories()) async -> InstalledApp? {
@@ -311,5 +342,203 @@ public enum AppInventoryScanner {
             return nil
         }
         return info[kSecCodeInfoTeamIdentifier as String] as? String
+    }
+}
+
+public enum AppDescriptionSource: String, Codable, Sendable, Equatable {
+    case homebrew
+    case appStore
+    case appleIntelligence
+
+    public var label: String {
+        switch self {
+        case .homebrew: return "Homebrew description"
+        case .appStore: return "Mac App Store description"
+        case .appleIntelligence: return "AI-generated (On-Device Apple Intelligence) — may be inaccurate"
+        }
+    }
+}
+
+public struct AppDescriptionEntry: Codable, Sendable, Equatable {
+    public let summary: String
+    public let source: AppDescriptionSource
+    public let updatedAt: Date
+
+    public init(summary: String, source: AppDescriptionSource, updatedAt: Date = Date()) {
+        self.summary = summary
+        self.source = source
+        self.updatedAt = updatedAt
+    }
+}
+
+/// Three-tier one-line app description resolver:
+/// 1. Exact Homebrew cask `desc` metadata (when installed via Homebrew).
+/// 2. Public Mac App Store lookup (`itunes.apple.com/lookup`) for App Store apps.
+/// 3. On-device Apple Intelligence (`FoundationModels`) using safe bundle metadata only.
+public enum AppDescriptionService {
+    public static var defaultCacheURL: URL {
+        SystemPaths.appSupportDirectory.appendingPathComponent("app-descriptions.json")
+    }
+
+    public static func cacheKey(for app: InstalledApp) -> String {
+        let identifier = app.bundleIdentifier.trimmingCharacters(in: .whitespacesAndNewlines)
+        let keyBase = identifier.isEmpty ? app.name.lowercased() : identifier.lowercased()
+        return "\(keyBase)|\(app.version)"
+    }
+
+    public static func loadCache(from url: URL = defaultCacheURL) -> [String: AppDescriptionEntry] {
+        guard let data = try? Data(contentsOf: url),
+              let decoded = try? JSONDecoder().decode([String: AppDescriptionEntry].self, from: data) else {
+            return [:]
+        }
+        return decoded
+    }
+
+    public static func saveCache(_ cache: [String: AppDescriptionEntry], to url: URL = defaultCacheURL) {
+        do {
+            try SystemPaths.ensurePrivateDirectory(at: url.deletingLastPathComponent(), permissions: 0o700)
+            let data = try JSONEncoder().encode(cache)
+            try data.write(to: url, options: [.atomic])
+        } catch {
+            DiagnosticLogger.shared.debug(category: "AppDescriptions", "Could not save description cache: \(error.localizedDescription)")
+        }
+    }
+
+    public static func homebrewDescriptionEntry(for app: InstalledApp, in packages: [BrewPackage]) -> AppDescriptionEntry? {
+        let normalizedAppPath = app.bundleURL.standardizedFileURL.path
+        let tokenLower = app.homebrewCaskToken?.lowercased()
+        guard let match = packages.first(where: { pkg in
+            guard pkg.isCask else { return false }
+            let desc = pkg.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !desc.isEmpty else { return false }
+            if let tokenLower, pkg.name.lowercased() == tokenLower { return true }
+            if let linked = pkg.linkedAppPath, URL(fileURLWithPath: linked).standardizedFileURL.path == normalizedAppPath {
+                return true
+            }
+            return false
+        }) else {
+            return nil
+        }
+        let cleaned = match.descriptionText.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !cleaned.isEmpty else { return nil }
+        return AppDescriptionEntry(summary: cleaned, source: .homebrew)
+    }
+
+    public static func fetchAppStoreSummary(bundleID: String) async -> String? {
+        let trimmed = bundleID.trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !trimmed.isEmpty,
+              let encoded = trimmed.addingPercentEncoding(withAllowedCharacters: .urlQueryAllowed),
+              let url = URL(string: "https://itunes.apple.com/lookup?bundleId=\(encoded)&entity=macSoftware") else {
+            return nil
+        }
+
+        var request = URLRequest(url: url)
+        request.timeoutInterval = 8
+        request.cachePolicy = .returnCacheDataElseLoad
+        request.setValue("macintize/\(MacintizeConstants.version)", forHTTPHeaderField: "User-Agent")
+
+        guard let (data, response) = try? await URLSession.shared.data(for: request),
+              let http = response as? HTTPURLResponse,
+              (200..<300).contains(http.statusCode),
+              let json = try? JSONSerialization.jsonObject(with: data) as? [String: Any],
+              let results = json["results"] as? [[String: Any]],
+              !results.isEmpty else {
+            return nil
+        }
+
+        let preferred = results.first(where: { ($0["kind"] as? String) == "mac-software" }) ?? results.first
+        guard let description = preferred?["description"] as? String else { return nil }
+        return condenseOneLiner(description)
+    }
+
+    public static func condenseOneLiner(_ raw: String, maxChars: Int = 105) -> String? {
+        let lines = raw
+            .replacingOccurrences(of: "\r\n", with: "\n")
+            .components(separatedBy: .newlines)
+            .map { $0.trimmingCharacters(in: .whitespacesAndNewlines) }
+            .filter { line in
+                line.count >= 12
+                    && !line.hasPrefix("•")
+                    && !line.hasPrefix("-")
+                    && !line.hasPrefix("*")
+                    && !line.hasPrefix("http")
+            }
+
+        guard let firstLine = lines.first else { return nil }
+        var sentence = firstLine
+        if let dotRange = firstLine.range(of: #"(?<=[.!?])\s+"#, options: .regularExpression) {
+            let candidate = String(firstLine[..<dotRange.lowerBound]).trimmingCharacters(in: .whitespacesAndNewlines)
+            if candidate.count >= 16 {
+                sentence = candidate
+            }
+        }
+        sentence = sentence.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            .trimmingCharacters(in: .whitespacesAndNewlines)
+        guard !sentence.isEmpty else { return nil }
+        if sentence.count <= maxChars {
+            return sentence
+        }
+        let prefix = sentence.prefix(maxChars - 1)
+        if let lastSpace = prefix.lastIndex(of: " ") {
+            return String(prefix[..<lastSpace]).trimmingCharacters(in: CharacterSet(charactersIn: ",;:- ")) + "…"
+        }
+        return String(prefix) + "…"
+    }
+
+    public static func generateOnDeviceSummary(for app: InstalledApp) async -> String? {
+        guard AIAdvisorEngine.appleIntelligenceStatus().isAvailable else { return nil }
+        #if canImport(FoundationModels)
+        let safeBundle = AIAdvisorEngine.sanitizeOpaqueTokens(in: app.bundleIdentifier)
+        let safeCopyright = app.copyrightText.map { AIAdvisorEngine.redactPII(in: $0) } ?? ""
+        var lines = [
+            "App Name: \(app.name)",
+            "Bundle ID: \(safeBundle.isEmpty ? "Unknown" : safeBundle)",
+            "Category: \(app.appCategory ?? "macOS Application")",
+            "Source: \(app.source.displayName)"
+        ]
+        if !safeCopyright.isEmpty {
+            lines.append("Publisher: \(safeCopyright)")
+        }
+
+        let instructions = """
+        Write a concise one-line description (6 to 13 words, plain text, no markdown, no quotes, do not repeat the app's name at the start) explaining what the described macOS application is used for.
+        """
+        do {
+            let model = SystemLanguageModel(useCase: .general, guardrails: .permissiveContentTransformations)
+            let session = LanguageModelSession(model: model, instructions: instructions)
+            let response = try await session.respond(to: lines.joined(separator: "\n"))
+            var cleaned = response.content
+                .replacingOccurrences(of: "\n", with: " ")
+                .replacingOccurrences(of: "**", with: "")
+                .trimmingCharacters(in: CharacterSet(charactersIn: " \"'`•-"))
+            let prefixToStrip = "\(app.name) is "
+            if cleaned.lowercased().hasPrefix(prefixToStrip.lowercased()) {
+                cleaned = String(cleaned.dropFirst(prefixToStrip.count))
+                    .trimmingCharacters(in: .whitespacesAndNewlines)
+            }
+            if let first = cleaned.first {
+                cleaned = first.uppercased() + cleaned.dropFirst()
+            }
+            cleaned = cleaned.replacingOccurrences(of: #"\s+"#, with: " ", options: .regularExpression)
+            guard cleaned.count >= 6 else { return nil }
+            if cleaned.count > 110 {
+                let prefix = cleaned.prefix(109)
+                if let lastSpace = prefix.lastIndex(of: " ") {
+                    cleaned = String(prefix[..<lastSpace]) + "…"
+                } else {
+                    cleaned = String(prefix) + "…"
+                }
+            }
+            return cleaned
+        } catch {
+            DiagnosticLogger.shared.debug(
+                category: "AppDescriptions",
+                "On-device summary skipped for \(app.name): \(error.localizedDescription)"
+            )
+            return nil
+        }
+        #else
+        return nil
+        #endif
     }
 }

@@ -91,7 +91,7 @@ struct ApplicationsView: View {
                                 }
                             }
                         )) { app in
-                            AppRowView(app: app)
+                            AppRowView(app: app, model: model)
                                 .tag(app.id)
                         }
                         .listStyle(.inset)
@@ -159,10 +159,12 @@ struct ApplicationsView: View {
 
 private struct AppRowView: View {
     let app: InstalledApp
+    @Bindable var model: AppViewModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTypography) private var type
 
     var body: some View {
+        let descEntry = model.descriptionEntry(for: app)
         HStack(spacing: 10) {
             AppIconImage(bundleURL: app.bundleURL, size: 32)
 
@@ -182,6 +184,26 @@ private struct AppRowView: View {
                     .font(type.subtitle)
                     .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     .lineLimit(1)
+                if let descEntry {
+                    HStack(spacing: 4) {
+                        if descEntry.source == .appleIntelligence {
+                            Image(systemName: "sparkles")
+                                .font(.system(size: 9, weight: .medium))
+                                .foregroundStyle(.purple.opacity(0.85))
+                        }
+                        Text(descEntry.summary)
+                            .font(type.footnote)
+                            .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            .lineLimit(1)
+                            .truncationMode(.tail)
+                    }
+                    .help("\(descEntry.summary)\n\nSource: \(descEntry.source.label)")
+                } else if let category = app.appCategory {
+                    Text(category)
+                        .font(type.footnote)
+                        .foregroundStyle(AppTheme.mutedText(colorScheme).opacity(0.75))
+                        .lineLimit(1)
+                }
             }
 
             Spacer()
@@ -195,7 +217,10 @@ private struct AppRowView: View {
                     .foregroundStyle(app.architecture == .universal ? .blue : AppTheme.mutedText(colorScheme))
             }
         }
-        .padding(.vertical, 2)
+        .padding(.vertical, 3)
+        .onAppear {
+            model.requestAppDescriptionIfNeeded(for: app)
+        }
     }
 }
 
@@ -249,6 +274,20 @@ private struct AppInspectorView: View {
                     Text(app.bundleIdentifier)
                         .font(.caption)
                         .foregroundStyle(.secondary)
+                    if let descEntry = model.descriptionEntry(for: app) {
+                        HStack(spacing: 5) {
+                            if descEntry.source == .appleIntelligence {
+                                Image(systemName: "sparkles")
+                                    .font(.caption2)
+                                    .foregroundStyle(.purple)
+                            }
+                            Text(descEntry.summary)
+                                .font(type.subtitle)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                .lineLimit(2)
+                        }
+                        .help("Source: \(descEntry.source.label)")
+                    }
                     HStack(spacing: 8) {
                         BadgePill(text: app.architecture.displayName, tint: app.architecture == .universal ? .blue : .gray)
                         BadgePill(text: app.source.displayName, tint: app.source == .homebrew ? .orange : (app.source == .appStore ? .purple : .secondary))
@@ -296,14 +335,38 @@ private struct AppInspectorView: View {
 
                 Spacer()
 
-                Button {
-                    NSWorkspace.shared.activateFileViewerSelecting([app.bundleURL])
-                } label: {
-                    Label("Finder", systemImage: "folder")
+                HStack(spacing: 8) {
+                    Button {
+                        let ctx = AIAdvisorItemContext.build(
+                            kind: .relatedAppArtifact,
+                            displayName: app.name,
+                            url: app.bundleURL,
+                            sizeBytes: app.sizeBytes,
+                            isDirectory: true,
+                            ownerOrToolHint: "\(app.bundleIdentifier) · \(app.source.displayName) · \(app.appCategory ?? "macOS Application")"
+                        )
+                        model.askAIAdvisor(context: ctx)
+                    } label: {
+                        Label("Ask AI", systemImage: "sparkles")
+                            .foregroundStyle(.purple)
+                    }
+                    .help("Ask AI Advisor what \(app.name) is and what removing it affects")
+
+                    Button {
+                        NSWorkspace.shared.activateFileViewerSelecting([app.bundleURL])
+                    } label: {
+                        Label("Finder", systemImage: "folder")
+                    }
+                    .help("Reveal application bundle in Finder")
                 }
-                .help("Reveal application bundle in Finder")
             }
             .padding(16)
+            .onAppear {
+                model.requestAppDescriptionIfNeeded(for: app)
+            }
+            .onChange(of: app.id) { _, _ in
+                model.requestAppDescriptionIfNeeded(for: app)
+            }
 
             // Match mode controls
             HStack(spacing: 8) {

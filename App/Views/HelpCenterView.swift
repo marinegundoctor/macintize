@@ -65,6 +65,7 @@ private let allHelpTopics: [HelpTopic] = [
         sections: [
             ("Match Modes", "Strict uses exact bundle IDs, sandbox container metadata, and App Group entitlements. Balanced adds exact app name matching (4+ chars) in standard Library folders. Deep adds vendor/product heuristics (unchecked by default)."),
             ("Confidence Badges", "Exact (green) matches a bundle ID, sandbox container, or App Group. High (blue) matches the app name. Heuristic (orange) is a looser product-name guess and stays unchecked by default. Hover any badge to see the exact match reason."),
+            ("One-Line App Descriptions", "Each row shows a third-line summary sourced from Homebrew cask metadata, Mac App Store lookups (for App Store apps), or on-device Apple Intelligence (marked with ✦), cached locally by bundle ID and version."),
             ("Filtering & Drag-and-Drop", "Filter by Universal, Apple Silicon, Intel, App Store, Homebrew, Direct, Running, or Not Running. You can also drag any .app bundle straight onto the window.")
         ]
     ),
@@ -114,7 +115,7 @@ private let allHelpTopics: [HelpTopic] = [
             ("Orphaned Files (⌘5)", "Scans user Library folders against your complete installed app inventory (including system apps and embedded helpers). Includes Select All / Select None."),
             ("Launch Services (⌘8)", "Lists User Agents, Global Agents, and Global Daemons. Toggle Missing target only to isolate broken plists left by deleted apps."),
             ("Installer Receipts (⌘9)", "Reads /private/var/db/receipts via pkgutil. Forgetting a receipt removes its database record without deleting installed files."),
-            ("Homebrew Apps (⌘3)", "Lists formulae and casks, upgrades outdated packages, runs brew cleanup, and toggles an optional daily LaunchAgent.")
+            ("Homebrew Apps (⌘3)", "Split-pane inspector for formulae and casks showing disk usage, dependencies, what depends on each package, caveats, installed paths, Unused Deps (brew autoremove), detailed Cleanup space-saved feedback, optional Cask Zap uninstall, and a daily LaunchAgent.")
         ]
     ),
     HelpTopic(
@@ -130,12 +131,13 @@ private let allHelpTopics: [HelpTopic] = [
     ),
     HelpTopic(
         id: "ai-advisor",
-        title: "AI Storage Advisor (Opt-In)",
+        title: "AI Storage Advisor",
         icon: "sparkles",
         keywords: "ai advisor apple intelligence foundationmodels gemini openai claude perplexity openrouter groq together mistral deepinfra ollama mlx keychain",
-        summary: "Ask an on-device or BYOK AI model what an unfamiliar file, folder, cache, or LaunchAgent does.",
+        summary: "Ask an on-device or BYOK AI model what an unfamiliar file, folder, cache, LaunchAgent, or app does.",
         sections: [
-            ("Privacy & Security", "Strictly opt-in, on-demand, read-only, and metadata-only. File contents are never read, /Users/<name> is automatically redacted to ~, API keys live exclusively in macOS Keychain, and you can inspect the exact payload before sending."),
+            ("Enabled Locally by Default", "When Apple Intelligence is available on your Mac, macintize enables the AI Storage Advisor locally by default (free, zero API keys, zero network requests). You can turn it off anytime in the Setup Wizard or Settings → AI Advisor."),
+            ("Privacy & Security", "Strictly on-demand, read-only, and metadata-only. File contents are never read, /Users/<name> is automatically redacted to ~, API keys live exclusively in macOS Keychain, and you can inspect the exact payload before sending."),
             ("Supported Providers", "Apple Intelligence (on-device via FoundationModels, zero key/network), Google Gemini, OpenAI (GPT-6), Anthropic (Claude 5.x), Perplexity Orchestrator API, OpenRouter, Groq, Together AI, Mistral AI, DeepInfra, Local Server (Ollama / LM Studio / MLX), and Custom OpenAI-Compatible HTTPS endpoints."),
             ("Live Model Discovery", "Open Settings → AI Advisor, save your API key, and click Fetch Models to populate the dropdown directly from your provider's live /models endpoint.")
         ]

@@ -18,7 +18,7 @@ struct WhatsNewSheet: View {
                         .font(.system(size: round(20 * model.typography.step.scale), weight: .semibold))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Smarter AI Advisor, current Dec 2026 models, Help Center, Light Mode polish & logs")
+                    Text("Beta: Split-pane Homebrew Inspector & Zap, 1-line App Descriptions, Local AI by Default")
                         .font(type.subtitle)
                         .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
@@ -33,32 +33,26 @@ struct WhatsNewSheet: View {
                     highlightRow(
                         icon: "mug.fill",
                         color: .green,
-                        title: "Homebrew Apps Tab, Nested AI Fix & Match Tooltips",
-                        description: "Moved Homebrew Apps right below Applications (⌘3, shortcuts renumbered), fixed Ask AI inside the Developer Caches Subfolders sheet, and added hover tooltips explaining Exact / High / Heuristic match badges."
+                        title: "Homebrew Apps Inspector, Cask Zap & Unused Deps",
+                        description: "Redesigned as a split-pane master/detail browser with filters, sorting, dependency & dependent warnings, caveats, installed paths, Cask Zap (removes settings/data behind a clear warning), Unused Deps (brew autoremove), and detailed Cleanup space-saved feedback."
+                    )
+                    highlightRow(
+                        icon: "text.alignleft",
+                        color: .blue,
+                        title: "Automatic One-Line App Descriptions",
+                        description: "Installed apps now show a helpful third-line summary sourced from Homebrew cask metadata, Mac App Store lookups, or on-device Apple Intelligence—cached locally by app version—plus an Ask AI button right in the app inspector."
                     )
                     highlightRow(
                         icon: "sparkles",
                         color: .purple,
-                        title: "AI Storage Advisor — 12 Providers & Smart Fallback",
-                        description: "Uses on-device Apple Intelligence (fixed guardrails) or your own Keychain-stored API key across Gemini (3.5/3.8/4), OpenAI (GPT-6), Claude (5.x), Perplexity Orchestrator, OpenRouter, Groq, Together AI, Mistral, DeepInfra, and local Ollama/LM Studio/MLX—with live Fetch Models, plain-English error messages, and 1-click fallback."
+                        title: "Local AI Advisor On by Default & Larger Guided Tour",
+                        description: "On-device Apple Intelligence now starts enabled automatically (100% local, free, zero API keys)—with a full showcase and opt-out switch inside the Setup Wizard, larger 14\"-friendly Guided Tour cards (now including Homebrew Apps), and an optional beta pre-release update channel."
                     )
                     highlightRow(
-                        icon: "textformat.size",
-                        color: .blue,
-                        title: "Settings Tab, Light Mode Contrast & Text Size Slider",
-                        description: "Added Settings right in the sidebar (plus a resizable ⌘, window), darkened Light Mode contrast, added Homebrew multi-select with disk sizes, app Installed / Updated / Last Used dates, and extended Text Size scaling to Settings, info popovers, and AI responses."
-                    )
-                    highlightRow(
-                        icon: "questionmark.circle.fill",
+                        icon: "slider.horizontal.3",
                         color: .teal,
-                        title: "Built-In Help Center & Visual GitHub User Guide",
-                        description: "Press ⌘? (or open Help → macintize Help) for a searchable reference covering every tool, shortcut, and safety rule—plus a one-click link to the screenshot-illustrated User Guide on GitHub."
-                    )
-                    highlightRow(
-                        icon: "doc.text.magnifyingglass",
-                        color: .orange,
-                        title: "Activity & Diagnostic Log",
-                        description: "Review human-readable file actions, warnings, errors, and unclean-exit stability notices in Help → Activity & Diagnostic Log… (⌥⌘L). Defaults to Brief with Off/Verbose modes and PII-redacted clipboard export."
+                        title: "Also Included from v3.1",
+                        description: "12 AI providers with $–$$$$$ cost badges, Apple Intelligence model curation, nested AI sheet fix inside Developer Caches Subfolders, searchable Help Center (⌘?), Light Mode contrast & Text Size slider, and Activity & Diagnostic Log (⌥⌘L)."
                     )
                 }
                 .padding(.vertical, 2)

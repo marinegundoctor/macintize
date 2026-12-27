@@ -76,6 +76,26 @@ enum AppSort: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum BrewFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case casks = "Casks (Apps)"
+    case formulae = "Formulae (CLI)"
+    case outdated = "Outdated"
+    case requested = "Installed by You"
+    case dependencies = "Dependencies Only"
+    case zappable = "Has Zap Rules"
+
+    var id: String { rawValue }
+}
+
+enum BrewSort: String, CaseIterable, Identifiable {
+    case name = "Name"
+    case size = "Size"
+    case installed = "Installed"
+
+    var id: String { rawValue }
+}
+
 struct StatusBanner: Equatable {
     let message: String
     let isError: Bool
@@ -86,6 +106,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
     case welcome = 0
     case statistics
     case applications
+    case homebrewApps
     case diskSpace
     case orphans
     case thinner
@@ -99,6 +120,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         switch self {
         case .welcome, .statistics, .permissionsFooter: return .statistics
         case .applications: return .applications
+        case .homebrewApps: return .homebrew
         case .diskSpace: return .diskSpace
         case .orphans: return .orphans
         case .thinner: return .thinner
@@ -112,6 +134,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .welcome: return "Welcome to macintize"
         case .statistics: return "Summary Dashboard"
         case .applications: return "Applications & Match Modes"
+        case .homebrewApps: return "Homebrew Apps & Inspector"
         case .diskSpace: return "Disk Space Visualizer"
         case .orphans: return "Orphaned Library Files"
         case .thinner: return "Universal Binary Thinner"
@@ -126,6 +149,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .welcome: return "sparkles.rectangle.stack"
         case .statistics: return "chart.bar.xaxis"
         case .applications: return "square.grid.2x2"
+        case .homebrewApps: return "mug"
         case .diskSpace: return "chart.pie.fill"
         case .orphans: return "sparkles"
         case .thinner: return "cpu"
@@ -143,6 +167,8 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
             return "Summary is your Home dashboard—tracking disk space reclaimed across Today, 7 Days, 30 Days, and All Time, broken down by category and recent activity. All logs stay strictly local on your Mac."
         case .applications:
             return "Filter by Universal, App Store, Homebrew, or running apps—or drag any .app onto the window. Pick Strict, Balanced, or Deep match mode to control how aggressively related files are discovered."
+        case .homebrewApps:
+            return "Inspect installed casks and formulae in a split-pane view—see dependencies, what depends on each package, disk sizes, unused dependencies (Autoremove), and optional Cask Zap cleanup."
         case .diskSpace:
             return "Explore storage visually with interactive Sunburst rings, a Squarified Treemap, and a Top 50 Largest Files view. Click folders to drill down, preview with Quick Look, and stage space hogs safely for Trash."
         case .orphans:
@@ -150,7 +176,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .thinner:
             return "Strip unused Intel architecture slices from Universal apps on Apple Silicon. Run Dry Run (or Dry Run All) first to unlock multi-select checkboxes and review projected savings before thinning."
         case .systemTools:
-            return "Clean build caches in Developer Caches (⌘7), remove broken Launch Services plists (⌘8), inspect or forget Installer Receipts (⌘9), and manage Homebrew Apps and auto-updates (⌘3)."
+            return "Clean build caches in Developer Caches (⌘7), remove broken Launch Services plists (⌘8), and inspect or forget Installer Receipts (⌘9)."
         case .undoHistory:
             return "Every removal batch is grouped inside ~/.Trash and logged locally for one-click restoration. For security, restoring into system autostart directories like /Library/LaunchDaemons stays manual."
         case .permissionsFooter:
@@ -163,6 +189,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .welcome: return "View menu: ⌘1–⌘0"
         case .statistics: return "⌘1"
         case .applications: return "⌘2"
+        case .homebrewApps: return "⌘3"
         case .diskSpace: return "⌘4"
         case .orphans: return "⌘5"
         case .thinner: return "⌘6"
@@ -201,6 +228,7 @@ final class AppViewModel {
     @ObservationIgnored private let pendingTourAfterRestartKey = "macintize.pendingGuidedTourAfterRestart"
     @ObservationIgnored private let guidedTourCompleteKey = "macintize.hasCompletedGuidedTour"
     @ObservationIgnored private let autoCheckUpdatesKey = "macintize.autoCheckUpdates"
+    @ObservationIgnored private let includeBetaUpdatesKey = "macintize.includeBetaUpdates"
     @ObservationIgnored private let skippedUpdateVersionKey = "macintize.skippedUpdateVersion"
     @ObservationIgnored private let lastUpdateCheckKey = "macintize.lastUpdateCheckTimestamp"
     @ObservationIgnored private let lastSeenWhatsNewVersionKey = "macintize.lastSeenWhatsNewVersion"
@@ -245,6 +273,12 @@ final class AppViewModel {
 
     // Updates (strictly opt-in for automatic background checks)
     var autoCheckUpdates: Bool = UserDefaults.standard.bool(forKey: "macintize.autoCheckUpdates")
+    var includeBetaUpdates: Bool = {
+        if UserDefaults.standard.object(forKey: "macintize.includeBetaUpdates") != nil {
+            return UserDefaults.standard.bool(forKey: "macintize.includeBetaUpdates")
+        }
+        return MacintizeConstants.isPrereleaseBuild
+    }()
     var isCheckingForUpdates = false
     var availableUpdate: AppReleaseInfo?
     var showUpdateSheet = false
@@ -254,8 +288,13 @@ final class AppViewModel {
         return ts > 0 ? Date(timeIntervalSince1970: ts) : nil
     }()
 
-    // AI Advisor (strictly opt-in, on-demand, metadata-only; keys stay in Keychain)
-    var aiAdvisorEnabled: Bool = UserDefaults.standard.bool(forKey: "macintize.aiAdvisorEnabled")
+    // AI Advisor (defaults on with local on-device Apple Intelligence when available; keys stay in Keychain)
+    var aiAdvisorEnabled: Bool = {
+        if UserDefaults.standard.object(forKey: "macintize.aiAdvisorEnabled") != nil {
+            return UserDefaults.standard.bool(forKey: "macintize.aiAdvisorEnabled")
+        }
+        return AIAdvisorEngine.appleIntelligenceStatus().isAvailable
+    }()
     var aiAdvisorProvider: AIAdvisorProvider = {
         if let raw = UserDefaults.standard.string(forKey: "macintize.aiAdvisorProvider"),
            let parsed = AIAdvisorProvider(rawValue: raw) {
@@ -291,6 +330,9 @@ final class AppViewModel {
 
     // Applications
     var apps: [InstalledApp] = []
+    var appDescriptions: [String: AppDescriptionEntry] = AppDescriptionService.loadCache()
+    @ObservationIgnored private var inFlightDescriptionKeys: Set<String> = []
+    @ObservationIgnored private var activeAIDescriptionCount = 0
     var isLoadingApps = false
     var appSearchText = ""
     var appFilter: AppFilter = .all
@@ -340,9 +382,16 @@ final class AppViewModel {
     // Homebrew
     var brewPackages: [BrewPackage] = []
     var selectedBrewPackageIDs: Set<String> = []
+    var selectedBrewInspectorPackageID: String?
+    var brewFilter: BrewFilter = .all
+    var brewSort: BrewSort = .name
+    var brewSearchText = ""
     var brewOutdatedOnly = false
     var isLoadingBrew = false
     var brewAutoUpdateEnabled = false
+    var unusedBrewDependencyNames: [String] = []
+    var showUnusedBrewDepsSheet = false
+    var isCheckingUnusedBrewDeps = false
 
     // Disk Space Visualizer
     var diskScanTargetURL: URL = SystemPaths.homeDirectory
@@ -674,7 +723,47 @@ final class AppViewModel {
     }
 
     var filteredBrewPackages: [BrewPackage] {
-        brewOutdatedOnly ? brewPackages.filter(\.isOutdated) : brewPackages
+        var list = brewPackages
+        let q = brewSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            list = list.filter {
+                $0.name.lowercased().contains(q)
+                    || $0.displayName.lowercased().contains(q)
+                    || $0.descriptionText.lowercased().contains(q)
+                    || $0.tap.lowercased().contains(q)
+            }
+        }
+        if brewOutdatedOnly {
+            list = list.filter(\.isOutdated)
+        }
+        switch brewFilter {
+        case .all: break
+        case .casks: list = list.filter(\.isCask)
+        case .formulae: list = list.filter { !$0.isCask }
+        case .outdated: list = list.filter(\.isOutdated)
+        case .requested: list = list.filter(\.installedOnRequest)
+        case .dependencies: list = list.filter { !$0.installedOnRequest }
+        case .zappable: list = list.filter { $0.isCask && !$0.zapTargets.isEmpty }
+        }
+        switch brewSort {
+        case .name:
+            list.sort { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
+        case .size:
+            list.sort { $0.sizeBytes > $1.sizeBytes }
+        case .installed:
+            list.sort {
+                let d0 = $0.installedDate ?? Date.distantPast
+                let d1 = $1.installedDate ?? Date.distantPast
+                if d0 != d1 { return d0 > d1 }
+                return $0.name.localizedStandardCompare($1.name) == .orderedAscending
+            }
+        }
+        return list
+    }
+
+    var selectedBrewInspectorPackage: BrewPackage? {
+        guard let id = selectedBrewInspectorPackageID else { return nil }
+        return brewPackages.first(where: { $0.id == id })
     }
 
     var selectedBrewPackages: [BrewPackage] {
@@ -1102,6 +1191,11 @@ final class AppViewModel {
         }
     }
 
+    func setIncludeBetaUpdates(_ enabled: Bool) {
+        includeBetaUpdates = enabled
+        UserDefaults.standard.set(enabled, forKey: includeBetaUpdatesKey)
+    }
+
     func checkForUpdates(manual: Bool) async {
         guard !isCheckingForUpdates else { return }
 
@@ -1118,7 +1212,9 @@ final class AppViewModel {
         defer { isCheckingForUpdates = false }
 
         do {
-            let outcome = try await UpdateChecker.fetchLatestRelease()
+            let outcome = try await UpdateChecker.fetchLatestRelease(
+                includePrereleases: includeBetaUpdates
+            )
             let now = Date()
             defaults.set(now.timeIntervalSince1970, forKey: lastUpdateCheckKey)
             lastUpdateCheckDate = now
@@ -1242,6 +1338,89 @@ final class AppViewModel {
         DiagnosticLogger.shared.debug(category: "Apps", "Scanned \(apps.count) installed application(s).")
         if let selectedApp, let updated = apps.first(where: { $0.id == selectedApp.id }) {
             self.selectedApp = updated
+        }
+        syncHomebrewDescriptionsIntoCache()
+        if brewPackages.isEmpty && HomebrewEngine.brewExecutable() != nil {
+            Task { await loadBrewPackages() }
+        }
+    }
+
+    func descriptionEntry(for app: InstalledApp) -> AppDescriptionEntry? {
+        appDescriptions[AppDescriptionService.cacheKey(for: app)]
+    }
+
+    func syncHomebrewDescriptionsIntoCache() {
+        guard !brewPackages.isEmpty, !apps.isEmpty else { return }
+        var changed = false
+        for app in apps {
+            let key = AppDescriptionService.cacheKey(for: app)
+            if appDescriptions[key]?.source == .homebrew { continue }
+            if let entry = AppDescriptionService.homebrewDescriptionEntry(for: app, in: brewPackages) {
+                appDescriptions[key] = entry
+                changed = true
+            }
+        }
+        if changed {
+            let snapshot = appDescriptions
+            Task.detached(priority: .utility) {
+                AppDescriptionService.saveCache(snapshot)
+            }
+        }
+    }
+
+    func requestAppDescriptionIfNeeded(for app: InstalledApp) {
+        let key = AppDescriptionService.cacheKey(for: app)
+        if appDescriptions[key] != nil || inFlightDescriptionKeys.contains(key) {
+            return
+        }
+        if let brewEntry = AppDescriptionService.homebrewDescriptionEntry(for: app, in: brewPackages) {
+            appDescriptions[key] = brewEntry
+            let snapshot = appDescriptions
+            Task.detached(priority: .utility) {
+                AppDescriptionService.saveCache(snapshot)
+            }
+            return
+        }
+
+        inFlightDescriptionKeys.insert(key)
+        let shouldTryAI = aiAdvisorEnabled && AIAdvisorEngine.appleIntelligenceStatus().isAvailable
+        Task { [weak self] in
+            defer {
+                Task { @MainActor [weak self] in
+                    self?.inFlightDescriptionKeys.remove(key)
+                }
+            }
+
+            if app.source == .appStore && !app.bundleIdentifier.isEmpty {
+                if let storeSummary = await AppDescriptionService.fetchAppStoreSummary(bundleID: app.bundleIdentifier) {
+                    await MainActor.run { [weak self] in
+                        guard let self else { return }
+                        self.appDescriptions[key] = AppDescriptionEntry(summary: storeSummary, source: .appStore)
+                        let snapshot = self.appDescriptions
+                        Task.detached(priority: .utility) {
+                            AppDescriptionService.saveCache(snapshot)
+                        }
+                    }
+                    return
+                }
+            }
+
+            guard shouldTryAI else { return }
+            while let self, self.activeAIDescriptionCount >= 2 {
+                try? await Task.sleep(for: .milliseconds(150))
+            }
+            guard let self, self.aiAdvisorEnabled else { return }
+            self.activeAIDescriptionCount += 1
+            defer {
+                self.activeAIDescriptionCount = max(0, self.activeAIDescriptionCount - 1)
+            }
+            if let aiSummary = await AppDescriptionService.generateOnDeviceSummary(for: app) {
+                self.appDescriptions[key] = AppDescriptionEntry(summary: aiSummary, source: .appleIntelligence)
+                let snapshot = self.appDescriptions
+                Task.detached(priority: .utility) {
+                    AppDescriptionService.saveCache(snapshot)
+                }
+            }
         }
     }
 
@@ -1725,7 +1904,106 @@ final class AppViewModel {
         defer { isLoadingBrew = false }
         brewPackages = await HomebrewEngine.listInstalledPackages()
         selectedBrewPackageIDs = selectedBrewPackageIDs.intersection(Set(brewPackages.map(\.id)))
+        if let currentSel = selectedBrewInspectorPackageID,
+           !brewPackages.contains(where: { $0.id == currentSel }) {
+            selectedBrewInspectorPackageID = filteredBrewPackages.first?.id
+        } else if selectedBrewInspectorPackageID == nil {
+            selectedBrewInspectorPackageID = filteredBrewPackages.first?.id
+        }
         brewAutoUpdateEnabled = HomebrewEngine.isAutoUpdateEnabled()
+        syncHomebrewDescriptionsIntoCache()
+    }
+
+    func revealCaskInApplications(_ pkg: BrewPackage) {
+        let linked = pkg.linkedAppPath.map { URL(fileURLWithPath: $0).standardizedFileURL.path }
+        if let match = apps.first(where: {
+            $0.homebrewCaskToken?.lowercased() == pkg.name.lowercased()
+                || (linked != nil && $0.bundleURL.standardizedFileURL.path == linked)
+        }) {
+            inspectApp(match)
+        } else if let linked {
+            inspectExternalApp(at: URL(fileURLWithPath: linked))
+        }
+    }
+
+    func zapBrewCask(_ pkg: BrewPackage) async {
+        guard pkg.isCask else { return }
+        isLoadingBrew = true
+        defer { isLoadingBrew = false }
+        do {
+            let result = try await HomebrewEngine.zapCask(pkg)
+            if result.succeeded && pkg.sizeBytes > 0 {
+                recordSavings(
+                    kind: .homebrewCleanup,
+                    label: "Zap \(pkg.displayName)",
+                    itemCount: 1 + pkg.zapTargets.count,
+                    bytesSaved: pkg.sizeBytes
+                )
+            }
+            DiagnosticLogger.shared.action(category: "Homebrew", "Zapped cask \(pkg.name) (\(pkg.zapTargets.count) zap target(s)).")
+            setStatus(
+                result.succeeded
+                    ? "Zapped \(pkg.displayName) and its Homebrew-declared settings/data."
+                    : result.stderr,
+                isError: !result.succeeded,
+                section: .homebrew
+            )
+            selectedBrewPackageIDs.remove(pkg.id)
+            await loadBrewPackages()
+            await refreshApps()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
+        }
+    }
+
+    func checkUnusedBrewDependencies() async {
+        isCheckingUnusedBrewDeps = true
+        defer { isCheckingUnusedBrewDeps = false }
+        do {
+            unusedBrewDependencyNames = try await HomebrewEngine.previewAutoremove()
+            showUnusedBrewDepsSheet = true
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
+        }
+    }
+
+    func removeUnusedBrewDependencies() async {
+        let names = unusedBrewDependencyNames
+        guard !names.isEmpty else {
+            showUnusedBrewDepsSheet = false
+            return
+        }
+        let nameSet = Set(names)
+        let estimatedBytes = brewPackages
+            .filter { !$0.isCask && nameSet.contains($0.name) }
+            .reduce(Int64(0)) { $0 + $1.sizeBytes }
+
+        isLoadingBrew = true
+        defer { isLoadingBrew = false }
+        showUnusedBrewDepsSheet = false
+        do {
+            let result = try await HomebrewEngine.runAutoremove()
+            if result.succeeded && estimatedBytes > 0 {
+                recordSavings(
+                    kind: .homebrewCleanup,
+                    label: "Homebrew Autoremove (\(names.count) deps)",
+                    itemCount: names.count,
+                    bytesSaved: estimatedBytes
+                )
+            }
+            DiagnosticLogger.shared.action(category: "Homebrew", "Autoremoved \(names.count) unused dependency formula(e).")
+            setStatus(
+                result.succeeded
+                    ? "Removed \(names.count) unused dependency formula(e) (\(Formatting.byteString(estimatedBytes)))."
+                    : result.stderr,
+                isError: !result.succeeded,
+                section: .homebrew
+            )
+            unusedBrewDependencyNames = []
+            await loadBrewPackages()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .homebrew)
+        }
     }
 
     func upgradeSelectedBrewPackages() async {
@@ -1805,8 +2083,20 @@ final class AppViewModel {
         isLoadingBrew = true
         defer { isLoadingBrew = false }
         do {
-            let result = try await HomebrewEngine.runCleanup()
-            setStatus(result.succeeded ? "Homebrew cleanup complete." : result.stderr, isError: !result.succeeded, section: .homebrew)
+            let report = try await HomebrewEngine.runCleanupDetailed()
+            if report.succeeded && report.bytesFreed > 0 {
+                recordSavings(
+                    kind: .homebrewCleanup,
+                    label: "Homebrew Cache Cleanup",
+                    itemCount: max(1, report.removedItemCount),
+                    bytesSaved: report.bytesFreed
+                )
+            }
+            DiagnosticLogger.shared.action(category: "Homebrew", report.detailMessage)
+            setStatus(report.detailMessage, isError: !report.succeeded, section: .homebrew)
+            if report.succeeded && report.removedItemCount > 0 {
+                await loadBrewPackages()
+            }
         } catch {
             setStatus(error.localizedDescription, isError: true, section: .homebrew)
         }

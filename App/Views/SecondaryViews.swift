@@ -950,24 +950,32 @@ struct HomebrewView: View {
         VStack(spacing: 0) {
             SectionHeaderView(
                 title: "Homebrew Apps",
-                subtitle: "Manage installed formulae and casks with disk usage, batch upgrade or uninstall selected packages, clean caches, or schedule daily updates.",
+                subtitle: "Inspect installed formulae and casks with dependencies, disk usage, Unused Deps autoremove, Cask Zap, and cache cleanup.",
                 helpText: "Uses your local Homebrew installation directly (`brew info --json=v2 --installed`) without shell interpolation. Sizes measure Cellar folders for formulae and Caskroom + installed .app bundles for casks."
             ) {
-                HStack(spacing: 12) {
-                    Toggle("Outdated only", isOn: $model.brewOutdatedOnly)
-                        .help("Show only Homebrew packages that have a newer version available.")
-                    Toggle("Daily Auto-Update Agent", isOn: Binding(
-                        get: { model.brewAutoUpdateEnabled },
-                        set: { on in Task { await model.toggleBrewAutoUpdate(on) } }
-                    ))
-                    .help("Installs a user LaunchAgent (com.margun.macintize.brew-autoupdate) to run `brew upgrade` daily at 09:00 and log to ~/Library/Logs/macintize/brew-autoupdate.log.")
+                Toggle("Daily Auto-Update Agent", isOn: Binding(
+                    get: { model.brewAutoUpdateEnabled },
+                    set: { on in Task { await model.toggleBrewAutoUpdate(on) } }
+                ))
+                .help("Installs a user LaunchAgent (com.margun.macintize.brew-autoupdate) to run `brew upgrade` daily at 09:00 and log to ~/Library/Logs/macintize/brew-autoupdate.log.")
+
+                Button {
+                    Task { await model.checkUnusedBrewDependencies() }
+                } label: {
+                    if model.isCheckingUnusedBrewDeps {
+                        ProgressView().controlSize(.small)
+                    } else {
+                        Label("Unused Deps…", systemImage: "leaf")
+                    }
                 }
+                .disabled(model.isLoadingBrew || model.isCheckingUnusedBrewDeps)
+                .help("Preview dependency formulae that are no longer needed by any installed package (`brew autoremove --dry-run`)")
 
                 Button("Cleanup") {
                     Task { await model.runBrewCleanup() }
                 }
                 .disabled(model.isLoadingBrew)
-                .help("Run `brew cleanup --prune=all` to remove old downloads and versions")
+                .help("Run `brew cleanup --prune=all` and report exactly how many items and bytes were freed")
 
                 Button("Refresh") {
                     Task { await model.loadBrewPackages() }
@@ -983,61 +991,112 @@ struct HomebrewView: View {
                 ProgressView("Loading Homebrew packages and measuring sizes…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(model.filteredBrewPackages) { pkg in
-                    HStack(spacing: 10) {
-                        Toggle("", isOn: Binding(
-                            get: { model.selectedBrewPackageIDs.contains(pkg.id) },
-                            set: { on in
-                                if on {
-                                    model.selectedBrewPackageIDs.insert(pkg.id)
-                                } else {
-                                    model.selectedBrewPackageIDs.remove(pkg.id)
+                HSplitView {
+                    // Left: Package catalog
+                    VStack(spacing: 0) {
+                        HStack(spacing: 8) {
+                            Picker("Filter", selection: $model.brewFilter) {
+                                ForEach(BrewFilter.allCases) { f in
+                                    Text(f.rawValue).tag(f)
                                 }
                             }
-                        ))
-                        .labelsHidden()
-                        .disabled(model.isLoadingBrew)
+                            .labelsHidden()
+                            .frame(width: 145)
+                            .help("Filter Homebrew packages by type, update status, or install source")
 
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(pkg.name).font(type.rowTitle)
-                                BadgePill(text: pkg.isCask ? "Cask" : "Formula", tint: pkg.isCask ? .orange : .blue)
-                                if pkg.isOutdated {
-                                    BadgePill(text: "→ \(pkg.latestVersion ?? "update")", tint: .green)
+                            Picker("Sort", selection: $model.brewSort) {
+                                ForEach(BrewSort.allCases) { s in
+                                    Text(s.rawValue).tag(s)
                                 }
                             }
-                            if !pkg.descriptionText.isEmpty {
-                                Text(pkg.descriptionText)
-                                    .font(type.subtitle)
-                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
-                                    .lineLimit(1)
+                            .labelsHidden()
+                            .frame(width: 105)
+                            .help("Sort Homebrew packages by name, disk size, or install date")
+
+                            Spacer()
+
+                            Text("\(model.filteredBrewPackages.count) pkgs")
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .fixedSize()
+                        }
+                        .padding(10)
+
+                        Divider()
+
+                        List(model.filteredBrewPackages, selection: $model.selectedBrewInspectorPackageID) { pkg in
+                            HStack(spacing: 9) {
+                                Toggle("", isOn: Binding(
+                                    get: { model.selectedBrewPackageIDs.contains(pkg.id) },
+                                    set: { on in
+                                        if on {
+                                            model.selectedBrewPackageIDs.insert(pkg.id)
+                                        } else {
+                                            model.selectedBrewPackageIDs.remove(pkg.id)
+                                        }
+                                    }
+                                ))
+                                .labelsHidden()
+                                .disabled(model.isLoadingBrew)
+
+                                BrewPackageIcon(pkg: pkg, size: 28)
+
+                                VStack(alignment: .leading, spacing: 2) {
+                                    HStack(spacing: 5) {
+                                        Text(pkg.name)
+                                            .font(type.rowTitle)
+                                            .lineLimit(1)
+                                        BadgePill(text: pkg.isCask ? "Cask" : "Formula", tint: pkg.isCask ? .orange : .blue)
+                                        if pkg.isOutdated {
+                                            BadgePill(text: "→ \(pkg.latestVersion ?? "update")", tint: .green)
+                                        } else if !pkg.installedOnRequest {
+                                            BadgePill(text: "Dep", tint: .secondary)
+                                        }
+                                    }
+                                    if !pkg.descriptionText.isEmpty {
+                                        Text(pkg.descriptionText)
+                                            .font(type.footnote)
+                                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                            .lineLimit(1)
+                                            .truncationMode(.tail)
+                                    }
+                                }
+
+                                Spacer(minLength: 4)
+
+                                VStack(alignment: .trailing, spacing: 2) {
+                                    Text(pkg.sizeBytes > 0 ? Formatting.byteString(pkg.sizeBytes) : "—")
+                                        .font(type.subtitle.monospacedDigit())
+                                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    Text(pkg.version)
+                                        .font(type.footnote.monospacedDigit())
+                                        .foregroundStyle(AppTheme.mutedText(colorScheme))
+                                        .lineLimit(1)
+                                }
                             }
+                            .padding(.vertical, 2)
+                            .tag(pkg.id)
                         }
-                        Spacer()
-                        Text(pkg.sizeBytes > 0 ? Formatting.byteString(pkg.sizeBytes) : "—")
-                            .font(type.subtitle.monospacedDigit())
-                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
-                            .frame(minWidth: 72, alignment: .trailing)
-                        Text(pkg.version)
-                            .font(type.subtitle.monospacedDigit())
-                            .foregroundStyle(AppTheme.mutedText(colorScheme))
-                            .lineLimit(1)
-                            .frame(minWidth: 68, alignment: .trailing)
-                        if pkg.isOutdated {
-                            Button("Upgrade") {
-                                Task { await model.upgradeBrewPackage(pkg) }
-                            }
-                            .disabled(model.isLoadingBrew)
-                            .help("Upgrade \(pkg.name) via Homebrew")
-                        }
-                        Button("Uninstall", role: .destructive) {
-                            Task { await model.uninstallBrewPackage(pkg) }
-                        }
-                        .disabled(model.isLoadingBrew)
-                        .help("Uninstall \(pkg.name) via Homebrew")
+                        .listStyle(.inset)
                     }
+                    .frame(minWidth: 360, idealWidth: 430, maxWidth: 540)
+                    .searchable(text: $model.brewSearchText, prompt: "Filter Homebrew apps or descriptions")
+
+                    // Right: Details inspector
+                    Group {
+                        if let pkg = model.selectedBrewInspectorPackage {
+                            BrewPackageInspectorView(pkg: pkg, model: model)
+                        } else {
+                            ContentUnavailableView(
+                                "Select a Homebrew Package",
+                                systemImage: "mug",
+                                description: Text("Choose a cask or formula on the left to inspect its dependencies, installed paths, caveats, and Zap rules.")
+                            )
+                        }
+                    }
+                    .frame(minWidth: 460, maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .listStyle(.inset)
             }
 
             Divider()
@@ -1081,6 +1140,9 @@ struct HomebrewView: View {
             }
             .padding(14)
         }
+        .sheet(isPresented: $model.showUnusedBrewDepsSheet) {
+            UnusedBrewDepsSheet(model: model)
+        }
         .confirmationDialog(
             "Uninstall \(model.selectedBrewPackageIDs.count) Homebrew package(s) (\(Formatting.byteString(model.selectedBrewBytes)))?",
             isPresented: $confirmBatchUninstall,
@@ -1098,6 +1160,466 @@ struct HomebrewView: View {
                 await model.loadBrewPackages()
             }
         }
+    }
+}
+
+private struct BrewPackageIcon: View {
+    let pkg: BrewPackage
+    let size: CGFloat
+
+    var body: some View {
+        if let appURL = pkg.linkedAppURL, FileManager.default.fileExists(atPath: appURL.path) {
+            AppIconImage(bundleURL: appURL, size: size)
+        } else {
+            Image(systemName: pkg.isCask ? "shippingbox.fill" : "terminal.fill")
+                .font(.system(size: round(size * 0.48), weight: .semibold))
+                .foregroundStyle(pkg.isCask ? .orange : .blue)
+                .frame(width: size, height: size)
+                .background(
+                    RoundedRectangle(cornerRadius: round(size * 0.22), style: .continuous)
+                        .fill((pkg.isCask ? Color.orange : Color.blue).opacity(0.14))
+                )
+        }
+    }
+}
+
+private struct BrewPackageInspectorView: View {
+    let pkg: BrewPackage
+    @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
+    @State private var confirmUninstall = false
+    @State private var confirmZap = false
+
+    private var homepageURL: URL? {
+        guard let raw = pkg.homepage,
+              let url = URL(string: raw),
+              let scheme = url.scheme?.lowercased(),
+              scheme == "https" || scheme == "http" else {
+            return nil
+        }
+        return url
+    }
+
+    private var primaryRevealURL: URL? {
+        if let appURL = pkg.linkedAppURL, FileManager.default.fileExists(atPath: appURL.path) {
+            return appURL
+        }
+        return pkg.installPaths.first.map { URL(fileURLWithPath: $0) }
+    }
+
+    var body: some View {
+        VStack(spacing: 0) {
+            // Header
+            HStack(alignment: .center, spacing: 14) {
+                BrewPackageIcon(pkg: pkg, size: 52)
+
+                VStack(alignment: .leading, spacing: 4) {
+                    HStack(alignment: .firstTextBaseline, spacing: 8) {
+                        Text(pkg.displayName)
+                            .font(.title2.weight(.semibold))
+                            .lineLimit(1)
+                        Text(pkg.version)
+                            .font(.callout.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                        if pkg.isOutdated, let latest = pkg.latestVersion {
+                            BadgePill(text: "→ \(latest)", tint: .green)
+                        }
+                    }
+
+                    if pkg.displayName.lowercased() != pkg.name.lowercased() {
+                        Text(pkg.name)
+                            .font(type.subtitle.monospaced())
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                    }
+
+                    HStack(spacing: 6) {
+                        BadgePill(text: pkg.isCask ? "Cask" : "Formula", tint: pkg.isCask ? .orange : .blue)
+                        if !pkg.tap.isEmpty {
+                            BadgePill(text: pkg.tap, tint: .secondary)
+                        }
+                        BadgePill(
+                            text: pkg.installedOnRequest ? "Installed by You" : "Dependency",
+                            tint: pkg.installedOnRequest ? .teal : .gray
+                        )
+                        if pkg.autoUpdates {
+                            BadgePill(text: "Auto-Updates", tint: .purple)
+                        }
+                        if pkg.isDeprecated {
+                            BadgePill(text: "Deprecated", tint: .red)
+                        }
+                    }
+
+                    HStack(spacing: 14) {
+                        HStack(spacing: 4) {
+                            Text("Installed:")
+                                .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            Text(pkg.installedDate.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Unknown")
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                        }
+                        HStack(spacing: 4) {
+                            Text("Disk Size:")
+                                .foregroundStyle(AppTheme.mutedText(colorScheme))
+                            Text(pkg.sizeBytes > 0 ? Formatting.byteString(pkg.sizeBytes) : "—")
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                .monospacedDigit()
+                        }
+                        if let license = pkg.license, !license.isEmpty {
+                            HStack(spacing: 4) {
+                                Text("License:")
+                                    .foregroundStyle(AppTheme.mutedText(colorScheme))
+                                Text(license)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                            }
+                        }
+                    }
+                    .font(type.footnote)
+                    .padding(.top, 1)
+                }
+
+                Spacer(minLength: 8)
+
+                VStack(alignment: .trailing, spacing: 6) {
+                    HStack(spacing: 6) {
+                        Button {
+                            let targetURL = primaryRevealURL ?? URL(fileURLWithPath: "/opt/homebrew")
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .relatedAppArtifact,
+                                displayName: pkg.displayName,
+                                url: targetURL,
+                                sizeBytes: pkg.sizeBytes,
+                                isDirectory: true,
+                                ownerOrToolHint: "Homebrew \(pkg.isCask ? "Cask" : "Formula") (\(pkg.name)) · \(pkg.tap)"
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        } label: {
+                            Label("Ask AI", systemImage: "sparkles")
+                                .foregroundStyle(.purple)
+                        }
+                        .help("Ask AI Advisor about \(pkg.displayName)")
+
+                        if let revealURL = primaryRevealURL {
+                            Button {
+                                NSWorkspace.shared.activateFileViewerSelecting([revealURL])
+                            } label: {
+                                Label("Finder", systemImage: "folder")
+                            }
+                            .help("Reveal in Finder")
+                        }
+                    }
+
+                    HStack(spacing: 6) {
+                        if let homepageURL {
+                            Button {
+                                NSWorkspace.shared.open(homepageURL)
+                            } label: {
+                                Label("Homepage", systemImage: "arrow.up.right.square")
+                            }
+                            .controlSize(.small)
+                            .help(homepageURL.absoluteString)
+                        }
+                        if pkg.linkedAppPath != nil {
+                            Button {
+                                model.revealCaskInApplications(pkg)
+                            } label: {
+                                Label("Applications", systemImage: "square.grid.2x2")
+                            }
+                            .controlSize(.small)
+                            .help("Open \(pkg.displayName) in the Applications tab to inspect Library files")
+                        }
+                    }
+                }
+            }
+            .padding(16)
+
+            Divider()
+
+            ScrollView {
+                VStack(alignment: .leading, spacing: 14) {
+                    // Description
+                    inspectorCard(title: "About") {
+                        Text(pkg.descriptionText.isEmpty ? "No description provided by Homebrew." : pkg.descriptionText)
+                            .font(type.body)
+                            .foregroundStyle(pkg.descriptionText.isEmpty ? .secondary : .primary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+
+                    // Dependents warning
+                    if !pkg.dependents.isEmpty {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.orange)
+                                .padding(.top, 1)
+                            VStack(alignment: .leading, spacing: 6) {
+                                Text("Required by \(pkg.dependents.count) installed package(s)")
+                                    .font(type.body.weight(.semibold))
+                                Text("Uninstalling \(pkg.name) may break the package(s) listed below.")
+                                    .font(type.footnote)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                dependencyChips(pkg.dependents)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.orange.opacity(0.10)))
+                        .overlay(RoundedRectangle(cornerRadius: 10).stroke(Color.orange.opacity(0.28), lineWidth: 1))
+                    }
+
+                    // Dependencies
+                    if !pkg.dependencies.isEmpty {
+                        inspectorCard(title: "Dependencies (\(pkg.dependencies.count))") {
+                            dependencyChips(pkg.dependencies)
+                        }
+                    }
+
+                    // Caveats
+                    if let caveats = pkg.caveats, !caveats.isEmpty {
+                        inspectorCard(title: "Caveats") {
+                            Text(caveats)
+                                .font(type.monoDetail)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+                        }
+                    }
+
+                    // Install paths
+                    if !pkg.installPaths.isEmpty {
+                        inspectorCard(title: "Installed Locations") {
+                            VStack(alignment: .leading, spacing: 6) {
+                                ForEach(pkg.installPaths, id: \.self) { path in
+                                    HStack(spacing: 8) {
+                                        Text(path)
+                                            .font(type.monoDetail)
+                                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                            .textSelection(.enabled)
+                                        Spacer()
+                                        Button {
+                                            NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: path)])
+                                        } label: {
+                                            Image(systemName: "magnifyingglass.circle")
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .help("Reveal in Finder")
+                                    }
+                                }
+                            }
+                        }
+                    }
+
+                    // Zap targets
+                    if pkg.isCask && !pkg.zapTargets.isEmpty {
+                        inspectorCard(title: "Cask Zap Targets — Settings & User Data (\(pkg.zapTargets.count))") {
+                            VStack(alignment: .leading, spacing: 5) {
+                                Text("Removed only if you click Uninstall & Zap below. Standard Uninstall leaves these files untouched.")
+                                    .font(type.footnote)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    .padding(.bottom, 2)
+                                ForEach(pkg.zapTargets, id: \.self) { target in
+                                    Text(target)
+                                        .font(type.monoDetail)
+                                        .foregroundStyle(AppTheme.mutedText(colorScheme))
+                                        .lineLimit(1)
+                                        .truncationMode(.middle)
+                                        .textSelection(.enabled)
+                                }
+                            }
+                        }
+                    }
+                }
+                .padding(16)
+            }
+
+            Divider()
+
+            // Action bar
+            HStack(spacing: 10) {
+                if pkg.isOutdated {
+                    Button {
+                        Task { await model.upgradeBrewPackage(pkg) }
+                    } label: {
+                        Label("Upgrade to \(pkg.latestVersion ?? "Latest")", systemImage: "arrow.up.circle.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .disabled(model.isLoadingBrew)
+                }
+
+                Spacer()
+
+                Button("Uninstall", role: .destructive) {
+                    if !pkg.dependents.isEmpty {
+                        confirmUninstall = true
+                    } else {
+                        Task { await model.uninstallBrewPackage(pkg) }
+                    }
+                }
+                .buttonStyle(.bordered)
+                .disabled(model.isLoadingBrew)
+                .help("Run standard `brew uninstall` (keeps app preferences/data for casks)")
+
+                if pkg.isCask {
+                    Button(role: .destructive) {
+                        confirmZap = true
+                    } label: {
+                        Label("Uninstall & Zap…", systemImage: "bolt.shield.fill")
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                    .disabled(model.isLoadingBrew)
+                    .help("Run `brew uninstall --cask --zap` to remove the app AND its Homebrew-declared settings and data")
+                }
+            }
+            .padding(14)
+        }
+        .confirmationDialog(
+            "Uninstall \(pkg.name) even though \(pkg.dependents.count) package(s) depend on it?",
+            isPresented: $confirmUninstall,
+            titleVisibility: .visible
+        ) {
+            Button("Uninstall Anyway", role: .destructive) {
+                Task { await model.uninstallBrewPackage(pkg) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text("Required by: \(pkg.dependents.joined(separator: ", ")).")
+        }
+        .confirmationDialog(
+            "Permanently uninstall & zap \(pkg.displayName)?",
+            isPresented: $confirmZap,
+            titleVisibility: .visible
+        ) {
+            Button("Uninstall & Zap", role: .destructive) {
+                Task { await model.zapBrewCask(pkg) }
+            }
+            Button("Cancel", role: .cancel) {}
+        } message: {
+            Text(pkg.zapTargets.isEmpty
+                 ? "Runs `brew uninstall --cask --zap \(pkg.name)`. Any declared app settings or support data are deleted directly by Homebrew and cannot be restored from Undo History."
+                 : "Runs `brew uninstall --cask --zap \(pkg.name)`, removing the app and \(pkg.zapTargets.count) settings/data target(s). These are deleted directly by Homebrew and cannot be restored from Undo History.")
+        }
+    }
+
+    private func inspectorCard<Content: View>(title: String, @ViewBuilder content: () -> Content) -> some View {
+        VStack(alignment: .leading, spacing: 6) {
+            Text(title)
+                .font(type.cardTitle)
+                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+            content()
+        }
+        .padding(12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .background(RoundedRectangle(cornerRadius: 10).fill(AppTheme.cardBackground(colorScheme)))
+        .overlay(RoundedRectangle(cornerRadius: 10).stroke(AppTheme.cardBorder(colorScheme), lineWidth: 1))
+    }
+
+    private func dependencyChips(_ names: [String]) -> some View {
+        ScrollView(.horizontal, showsIndicators: false) {
+            HStack(spacing: 6) {
+                ForEach(names, id: \.self) { dep in
+                    let shortName = dep.split(separator: "/").last.map(String.init) ?? dep
+                    let match = model.brewPackages.first { $0.name == dep || $0.name == shortName }
+                    Button {
+                        if let match {
+                            model.selectedBrewInspectorPackageID = match.id
+                        }
+                    } label: {
+                        Text(shortName)
+                            .font(type.footnote.weight(.medium))
+                            .padding(.horizontal, 8)
+                            .padding(.vertical, 3)
+                            .background(Capsule().fill(match != nil ? Color.accentColor.opacity(0.14) : Color.secondary.opacity(0.12)))
+                            .foregroundStyle(match != nil ? Color.accentColor : AppTheme.secondaryText(colorScheme))
+                    }
+                    .buttonStyle(.plain)
+                    .help(match != nil ? "Inspect \(match!.name)" : "\(dep) (not currently listed)")
+                }
+            }
+        }
+    }
+}
+
+private struct UnusedBrewDepsSheet: View {
+    @Bindable var model: AppViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.appTypography) private var type
+
+    private var totalBytes: Int64 {
+        let nameSet = Set(model.unusedBrewDependencyNames)
+        return model.brewPackages
+            .filter { !$0.isCask && nameSet.contains($0.name) }
+            .reduce(0) { $0 + $1.sizeBytes }
+    }
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 10) {
+                Image(systemName: "leaf.fill")
+                    .font(.title2)
+                    .foregroundStyle(.green)
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("Unused Homebrew Dependencies")
+                        .font(.title3.weight(.semibold))
+                    Text("Preview of `brew autoremove` — formulae installed only as dependencies that nothing needs anymore.")
+                        .font(type.footnote)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+            }
+
+            Divider()
+
+            if model.unusedBrewDependencyNames.isEmpty {
+                ContentUnavailableView(
+                    "All Clean",
+                    systemImage: "checkmark.circle.fill",
+                    description: Text("No unused dependency formulae were found.")
+                )
+                .frame(maxWidth: .infinity, minHeight: 160)
+            } else {
+                List(model.unusedBrewDependencyNames, id: \.self) { name in
+                    let pkg = model.brewPackages.first(where: { !$0.isCask && $0.name == name })
+                    HStack {
+                        VStack(alignment: .leading, spacing: 2) {
+                            Text(name).font(type.rowTitle)
+                            if let desc = pkg?.descriptionText, !desc.isEmpty {
+                                Text(desc).font(type.footnote).foregroundStyle(.secondary).lineLimit(1)
+                            }
+                        }
+                        Spacer()
+                        Text(pkg.flatMap { $0.sizeBytes > 0 ? Formatting.byteString($0.sizeBytes) : nil } ?? "—")
+                            .font(type.subtitle.monospacedDigit())
+                            .foregroundStyle(.secondary)
+                    }
+                }
+                .listStyle(.inset)
+                .frame(minHeight: 160, maxHeight: 280)
+            }
+
+            Divider()
+
+            HStack {
+                if !model.unusedBrewDependencyNames.isEmpty {
+                    Text("\(model.unusedBrewDependencyNames.count) formula(e) · ~\(Formatting.byteString(totalBytes))")
+                        .font(type.body)
+                        .foregroundStyle(.secondary)
+                }
+                Spacer()
+                Button("Close") { dismiss() }
+                    .keyboardShortcut(.cancelAction)
+                if !model.unusedBrewDependencyNames.isEmpty {
+                    Button("Remove Unused Dependencies", role: .destructive) {
+                        Task { await model.removeUnusedBrewDependencies() }
+                    }
+                    .buttonStyle(.borderedProminent)
+                    .tint(.red)
+                }
+            }
+        }
+        .padding(20)
+        .frame(width: 540)
+        .environment(\.appTypography, model.typography)
     }
 }
 
