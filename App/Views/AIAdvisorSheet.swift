@@ -45,8 +45,7 @@ struct AIAdvisorSheet: View {
                 }
                 Spacer()
                 Button {
-                    model.selectedSettingsTab = .aiAdvisor
-                    model.selectedSection = .settings
+                    model.openAISettingsFromAdvisor()
                     dismiss()
                 } label: {
                     Label("AI Settings…", systemImage: "gearshape")
@@ -175,8 +174,7 @@ struct AIAdvisorSheet: View {
                                 }
 
                                 Button("Open AI Settings…") {
-                                    model.selectedSettingsTab = .aiAdvisor
-                                    model.selectedSection = .settings
+                                    model.openAISettingsFromAdvisor()
                                     dismiss()
                                 }
                                 .buttonStyle(.bordered)

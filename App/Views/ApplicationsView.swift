@@ -381,6 +381,7 @@ private struct AppInspectorView: View {
                                     text: item.confidence.rawValue.capitalized,
                                     tint: item.confidence == .exact ? .green : (item.confidence == .high ? .blue : .orange)
                                 )
+                                .help("\(item.confidence.rawValue.capitalized) match — \(item.reason)")
                                 if item.requiresElevation {
                                     Image(systemName: "lock.fill")
                                         .font(.caption2)

@@ -340,7 +340,6 @@ struct DevCachesView: View {
     @Bindable var model: AppViewModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTypography) private var type
-    @State private var showSubfoldersSheet = false
     @State private var confirmTrashCaches = false
 
     private var selectedItems: [DevCacheItem] {
@@ -404,7 +403,7 @@ struct DevCachesView: View {
                         DevCacheInfoPopoverButton(item: item)
 
                         Button {
-                            showSubfoldersSheet = true
+                            model.showDevCacheSubfoldersSheet = true
                             Task { await model.inspectDevCacheSubfolders(item) }
                         } label: {
                             Label("Subfolders", systemImage: "folder.badge.gearshape")
@@ -461,7 +460,7 @@ struct DevCachesView: View {
             }
             .padding(14)
         }
-        .sheet(isPresented: $showSubfoldersSheet) {
+        .sheet(isPresented: $model.showDevCacheSubfoldersSheet) {
             DevCacheSubfoldersSheet(model: model)
         }
         .confirmationDialog(
@@ -735,6 +734,16 @@ private struct DevCacheSubfoldersSheet: View {
         }
         .padding(18)
         .frame(width: 680, height: 480)
+        .onAppear {
+            model.nestedAIAdvisorHostCount += 1
+        }
+        .onDisappear {
+            model.nestedAIAdvisorHostCount = max(0, model.nestedAIAdvisorHostCount - 1)
+            model.showNestedAIAdvisorSheet = false
+        }
+        .sheet(isPresented: $model.showNestedAIAdvisorSheet) {
+            AIAdvisorSheet(model: model)
+        }
         .confirmationDialog(
             "Move \(model.selectedDevCacheSubItemIDs.count) subfolder item(s) (\(Formatting.byteString(selectedSubBytes))) to Trash?",
             isPresented: $confirmTrash
@@ -940,7 +949,7 @@ struct HomebrewView: View {
     var body: some View {
         VStack(spacing: 0) {
             SectionHeaderView(
-                title: "Homebrew Packages & Casks",
+                title: "Homebrew Apps",
                 subtitle: "Manage installed formulae and casks with disk usage, batch upgrade or uninstall selected packages, clean caches, or schedule daily updates.",
                 helpText: "Uses your local Homebrew installation directly (`brew info --json=v2 --installed`) without shell interpolation. Sizes measure Cellar folders for formulae and Caskroom + installed .app bundles for casks."
             ) {

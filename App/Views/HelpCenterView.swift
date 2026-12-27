@@ -64,6 +64,7 @@ private let allHelpTopics: [HelpTopic] = [
         summary: "Inspect and remove installed apps along with their related caches, preferences, containers, and helpers.",
         sections: [
             ("Match Modes", "Strict uses exact bundle IDs, sandbox container metadata, and App Group entitlements. Balanced adds exact app name matching (4+ chars) in standard Library folders. Deep adds vendor/product heuristics (unchecked by default)."),
+            ("Confidence Badges", "Exact (green) matches a bundle ID, sandbox container, or App Group. High (blue) matches the app name. Heuristic (orange) is a looser product-name guess and stays unchecked by default. Hover any badge to see the exact match reason."),
             ("Filtering & Drag-and-Drop", "Filter by Universal, Apple Silicon, Intel, App Store, Homebrew, Direct, Running, or Not Running. You can also drag any .app bundle straight onto the window.")
         ]
     ),
@@ -110,10 +111,10 @@ private let allHelpTopics: [HelpTopic] = [
         keywords: "orphaned files launchagents launchdaemons pkgutil receipts homebrew brew cleanup autoupdate",
         summary: "Clean leftovers from uninstalled apps and manage macOS background services, installer receipts, and Homebrew.",
         sections: [
-            ("Orphaned Files (⌘4)", "Scans user Library folders against your complete installed app inventory (including system apps and embedded helpers). Includes Select All / Select None."),
-            ("Launch Services (⌘7)", "Lists User Agents, Global Agents, and Global Daemons. Toggle Missing target only to isolate broken plists left by deleted apps."),
-            ("Installer Receipts (⌘8)", "Reads /private/var/db/receipts via pkgutil. Forgetting a receipt removes its database record without deleting installed files."),
-            ("Homebrew (⌘9)", "Lists formulae and casks, upgrades outdated packages, runs brew cleanup, and toggles an optional daily LaunchAgent.")
+            ("Orphaned Files (⌘5)", "Scans user Library folders against your complete installed app inventory (including system apps and embedded helpers). Includes Select All / Select None."),
+            ("Launch Services (⌘8)", "Lists User Agents, Global Agents, and Global Daemons. Toggle Missing target only to isolate broken plists left by deleted apps."),
+            ("Installer Receipts (⌘9)", "Reads /private/var/db/receipts via pkgutil. Forgetting a receipt removes its database record without deleting installed files."),
+            ("Homebrew Apps (⌘3)", "Lists formulae and casks, upgrades outdated packages, runs brew cleanup, and toggles an optional daily LaunchAgent.")
         ]
     ),
     HelpTopic(
@@ -147,7 +148,7 @@ private let allHelpTopics: [HelpTopic] = [
         summary: "Inspect human-readable activity logs, adjust verbosity, copy redacted bug reports, and automate with the macintize CLI.",
         sections: [
             ("Activity & Diagnostic Log (⌥⌘L)", "Choose Help → Activity & Diagnostic Log… to inspect actions, warnings, errors, and unclean-exit notices stored at ~/Library/Logs/macintize/macintize.log. Verbosity defaults to Brief and can be set to Off or Verbose (Troubleshooting)."),
-            ("Keyboard Shortcuts", "⌘1 Summary · ⌘2 Applications · ⌘3 Disk Space · ⌘4 Orphaned Files · ⌘5 Universal Thinner · ⌘6 Developer Caches · ⌘7 Launch Services · ⌘8 Installer Receipts · ⌘9 Homebrew · ⌘0 Undo History · ⌘R Refresh · ⌘, Settings · ⌘? Help · ⌥⌘L Logs."),
+            ("Keyboard Shortcuts", "⌘1 Summary · ⌘2 Applications · ⌘3 Homebrew Apps · ⌘4 Disk Space · ⌘5 Orphaned Files · ⌘6 Universal Thinner · ⌘7 Developer Caches · ⌘8 Launch Services · ⌘9 Installer Receipts · ⌘0 Undo History · ⌘R Refresh · ⌘, Settings · ⌘? Help · ⌥⌘L Logs."),
             ("CLI Commands", "Run `macintize --help` in Terminal for scriptable commands including `apps`, `inspect`, `uninstall`, `orphans`, `thin`, `caches`, `services`, `receipts`, `undo`, `space`, and `doctor` (all supporting `--json`).")
         ]
     )

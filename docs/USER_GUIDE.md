@@ -75,7 +75,7 @@ Click the bottom-left status dot (**Limited Access** / **Full Disk Access**) or 
 
 ## Disk Space Visualizer
 
-**Disk Space (`⌘3`)** uses a concurrent multi-core POSIX scanner (deduplicating hardlinks and skipping symlinks, mount boundaries, and remote `CloudStorage` mounts).
+**Disk Space (`⌘4`)** uses a concurrent multi-core POSIX scanner (deduplicating hardlinks and skipping symlinks, mount boundaries, and remote `CloudStorage` mounts).
 
 | Interactive Sunburst | Cushion-Shaded Treemap |
 | :---: | :---: |
@@ -90,7 +90,7 @@ Switch to **Top 50 Files** for a dedicated inspector with native file icons, ful
 
 ## Developer Caches, Impact Badges & Subfolders
 
-**Developer Caches (`⌘6`)** inspects 16 well-known locations including Xcode, SwiftPM, CocoaPods, npm, pnpm, Yarn, Bun, Cargo, Go, pip, uv, Gradle, and Homebrew.
+**Developer Caches (`⌘7`)** inspects 16 well-known locations including Xcode, SwiftPM, CocoaPods, npm, pnpm, Yarn, Bun, Cargo, Go, pip, uv, Gradle, and Homebrew.
 
 - **Low Impact (Green):** Local compile cache or already-installed downloads; minimal rebuild cost.
 - **Rebuilds / Re-fetches (Blue):** Safe to trash; next build or install re-compiles or re-downloads packages.
@@ -105,7 +105,7 @@ Click **`ⓘ`** on any row for details, or click **`Subfolders`** to inspect ent
 
 ## Universal Binary Thinner
 
-**Universal Thinner (`⌘5`)** strips unused Intel `x86_64` slices from Universal `.app` bundles on Apple Silicon.
+**Universal Thinner (`⌘6`)** strips unused Intel `x86_64` slices from Universal `.app` bundles on Apple Silicon.
 
 1. Click **Dry Run** (or **Dry Run All**) first to unlock multi-select checkboxes and preview savings.
 2. Uncheck any apps you want to skip, then click **Thin Selected**.
@@ -117,10 +117,10 @@ Click **`ⓘ`** on any row for details, or click **`Subfolders`** to inspect ent
 
 ## Orphaned Files, Launch Services, Receipts & Homebrew
 
-- **Orphaned Files (`⌘4`):** Checks user `Library` folders against your complete installed app inventory. Includes **Select All** / **Select None** and **Ask AI**.
-- **Launch Services (`⌘7`):** Lists User Agents, Global Agents, and Global Daemons. Use **Missing target only** to isolate broken plists left by deleted apps.
-- **Installer Receipts (`⌘8`):** Uses documented `/usr/sbin/pkgutil` to inspect `.pkg` file lists and forget stale receipts.
-- **Homebrew (`⌘9`):** Lists formulae and casks, upgrades outdated packages, runs `brew cleanup --prune=all`, and toggles an optional daily auto-update LaunchAgent.
+- **Orphaned Files (`⌘5`):** Checks user `Library` folders against your complete installed app inventory. Includes **Select All** / **Select None** and **Ask AI**.
+- **Launch Services (`⌘8`):** Lists User Agents, Global Agents, and Global Daemons. Use **Missing target only** to isolate broken plists left by deleted apps.
+- **Installer Receipts (`⌘9`):** Uses documented `/usr/sbin/pkgutil` to inspect `.pkg` file lists and forget stale receipts.
+- **Homebrew Apps (`⌘3`):** Lists formulae and casks, upgrades outdated packages, runs `brew cleanup --prune=all`, and toggles an optional daily auto-update LaunchAgent.
 
 ![Homebrew Packages and Casks](images/homebrew-manager.png)
 

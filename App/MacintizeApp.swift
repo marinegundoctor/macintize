@@ -47,19 +47,19 @@ struct MacintizeApp: App {
                 Divider()
                 Button("Applications") { model.selectedSection = .applications }
                     .keyboardShortcut("2", modifiers: .command)
-                Button("Disk Space") { model.selectedSection = .diskSpace }
+                Button("Homebrew Apps") { model.selectedSection = .homebrew }
                     .keyboardShortcut("3", modifiers: .command)
-                Button("Orphaned Files") { model.selectedSection = .orphans }
+                Button("Disk Space") { model.selectedSection = .diskSpace }
                     .keyboardShortcut("4", modifiers: .command)
-                Button("Universal Thinner") { model.selectedSection = .thinner }
+                Button("Orphaned Files") { model.selectedSection = .orphans }
                     .keyboardShortcut("5", modifiers: .command)
-                Button("Developer Caches") { model.selectedSection = .devCaches }
+                Button("Universal Thinner") { model.selectedSection = .thinner }
                     .keyboardShortcut("6", modifiers: .command)
-                Button("Launch Services") { model.selectedSection = .launchServices }
+                Button("Developer Caches") { model.selectedSection = .devCaches }
                     .keyboardShortcut("7", modifiers: .command)
-                Button("Installer Receipts") { model.selectedSection = .receipts }
+                Button("Launch Services") { model.selectedSection = .launchServices }
                     .keyboardShortcut("8", modifiers: .command)
-                Button("Homebrew") { model.selectedSection = .homebrew }
+                Button("Installer Receipts") { model.selectedSection = .receipts }
                     .keyboardShortcut("9", modifiers: .command)
                 Button("Undo History") { model.selectedSection = .undoHistory }
                     .keyboardShortcut("0", modifiers: .command)

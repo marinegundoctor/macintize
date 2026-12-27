@@ -31,6 +31,12 @@ struct WhatsNewSheet: View {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 14) {
                     highlightRow(
+                        icon: "mug.fill",
+                        color: .green,
+                        title: "Homebrew Apps Tab, Nested AI Fix & Match Tooltips",
+                        description: "Moved Homebrew Apps right below Applications (⌘3, shortcuts renumbered), fixed Ask AI inside the Developer Caches Subfolders sheet, and added hover tooltips explaining Exact / High / Heuristic match badges."
+                    )
+                    highlightRow(
                         icon: "sparkles",
                         color: .purple,
                         title: "AI Storage Advisor — 12 Providers & Smart Fallback",

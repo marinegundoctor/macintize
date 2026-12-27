@@ -8,13 +8,13 @@ import SwiftUI
 enum SidebarSection: String, CaseIterable, Identifiable {
     case statistics = "Summary"
     case applications = "Applications"
+    case homebrew = "Homebrew Apps"
     case diskSpace = "Disk Space"
     case orphans = "Orphaned Files"
     case thinner = "Universal Thinner"
     case devCaches = "Developer Caches"
     case launchServices = "Launch Services"
     case receipts = "Installer Receipts"
-    case homebrew = "Homebrew"
     case undoHistory = "Undo History"
     case settings = "Settings"
 
@@ -150,7 +150,7 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .thinner:
             return "Strip unused Intel architecture slices from Universal apps on Apple Silicon. Run Dry Run (or Dry Run All) first to unlock multi-select checkboxes and review projected savings before thinning."
         case .systemTools:
-            return "Clean build caches in Developer Caches (⌘6), remove broken Launch Services plists (⌘7), inspect or forget Installer Receipts (⌘8), and manage Homebrew packages and auto-updates (⌘9)."
+            return "Clean build caches in Developer Caches (⌘7), remove broken Launch Services plists (⌘8), inspect or forget Installer Receipts (⌘9), and manage Homebrew Apps and auto-updates (⌘3)."
         case .undoHistory:
             return "Every removal batch is grouped inside ~/.Trash and logged locally for one-click restoration. For security, restoring into system autostart directories like /Library/LaunchDaemons stays manual."
         case .permissionsFooter:
@@ -163,10 +163,10 @@ enum GuidedTourStep: Int, CaseIterable, Identifiable {
         case .welcome: return "View menu: ⌘1–⌘0"
         case .statistics: return "⌘1"
         case .applications: return "⌘2"
-        case .diskSpace: return "⌘3"
-        case .orphans: return "⌘4"
-        case .thinner: return "⌘5"
-        case .systemTools: return "⌘6 – ⌘9"
+        case .diskSpace: return "⌘4"
+        case .orphans: return "⌘5"
+        case .thinner: return "⌘6"
+        case .systemTools: return "⌘7 – ⌘9"
         case .undoHistory: return "⌘0"
         case .permissionsFooter: return "Settings: ⌘,"
         }
@@ -273,6 +273,9 @@ final class AppViewModel {
     var aiAutoFallbackOnError: Bool = UserDefaults.standard.bool(forKey: "macintize.aiAdvisorAutoFallback")
     var activeAIContext: AIAdvisorItemContext?
     var showAIAdvisorSheet = false
+    var showNestedAIAdvisorSheet = false
+    var nestedAIAdvisorHostCount = 0
+    var showDevCacheSubfoldersSheet = false
     var isRunningAIAdvisor = false
     var currentAIResponse: AIAdvisorResponse?
     var currentAIError: String?
@@ -945,7 +948,11 @@ final class AppViewModel {
         let config = currentAIConfiguration()
         let cacheKey = "\(config.provider.rawValue):\(config.model):\(context.id)"
         currentAIResponse = aiResponseCache[cacheKey]
-        showAIAdvisorSheet = true
+        if nestedAIAdvisorHostCount > 0 {
+            showNestedAIAdvisorSheet = true
+        } else {
+            showAIAdvisorSheet = true
+        }
 
         guard aiAdvisorEnabled else { return }
         if currentAIResponse != nil { return }
@@ -959,6 +966,14 @@ final class AppViewModel {
         Task {
             await runAIAdvisorAnalysis(forceRefresh: false)
         }
+    }
+
+    func openAISettingsFromAdvisor() {
+        selectedSettingsTab = .aiAdvisor
+        showNestedAIAdvisorSheet = false
+        showAIAdvisorSheet = false
+        showDevCacheSubfoldersSheet = false
+        selectedSection = .settings
     }
 
     func runAIAdvisorAnalysis(forceRefresh: Bool = false) async {
