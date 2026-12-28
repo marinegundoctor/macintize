@@ -18,7 +18,7 @@ struct WhatsNewSheet: View {
                         .font(.system(size: round(20 * model.typography.step.scale), weight: .semibold))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Beta: Split-pane Homebrew Inspector & Zap, 1-line App Descriptions, Local AI by Default")
+                    Text("Split-pane Homebrew Inspector & Zap, 1-line App Descriptions, Local AI by Default")
                         .font(type.subtitle)
                         .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
@@ -51,8 +51,8 @@ struct WhatsNewSheet: View {
                     highlightRow(
                         icon: "slider.horizontal.3",
                         color: .teal,
-                        title: "Also Included from v3.1",
-                        description: "12 AI providers with $–$$$$$ cost badges, Apple Intelligence model curation, nested AI sheet fix inside Developer Caches Subfolders, searchable Help Center (⌘?), Light Mode contrast & Text Size slider, and Activity & Diagnostic Log (⌥⌘L)."
+                        title: "Finder Context Menu, Safety Guardrails & Markdown Polish",
+                        description: "Finder context menu fix with 16×16 app icon, live toggle & descriptions in Settings → Integrations, shared-folder AI safety guardrails, rendered Markdown in Update Available & AI Advisor, single-line badges/dates, plus everything from v3.1."
                     )
                 }
                 .padding(.vertical, 2)
