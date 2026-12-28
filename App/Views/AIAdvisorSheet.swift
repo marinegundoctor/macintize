@@ -114,6 +114,27 @@ struct AIAdvisorSheet: View {
                 } else if let response = model.currentAIResponse {
                     ScrollView {
                         VStack(alignment: .leading, spacing: 10) {
+                            if let context, AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: context.redactedPath) {
+                                HStack(alignment: .top, spacing: 8) {
+                                    Image(systemName: "folder.badge.questionmark")
+                                        .font(.callout)
+                                        .foregroundStyle(.orange)
+                                        .padding(.top, 1)
+                                    VStack(alignment: .leading, spacing: 2) {
+                                        Text("Shared macOS Folder — Drill Down Instead")
+                                            .font(type.footnote.weight(.semibold))
+                                        Text("This folder is shared by multiple apps. Rather than removing the whole directory, drill into it and clean individual app subfolders selectively.")
+                                            .font(type.footnote)
+                                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                            .fixedSize(horizontal: false, vertical: true)
+                                    }
+                                }
+                                .padding(9)
+                                .frame(maxWidth: .infinity, alignment: .leading)
+                                .background(RoundedRectangle(cornerRadius: 8).fill(Color.orange.opacity(0.11)))
+                                .overlay(RoundedRectangle(cornerRadius: 8).stroke(Color.orange.opacity(0.28), lineWidth: 1))
+                            }
+
                             if let fallbackNote = model.currentAIUsedFallbackNote {
                                 HStack(spacing: 6) {
                                     Image(systemName: "arrow.triangle.branch")

@@ -938,6 +938,25 @@ struct DiagnosticsAndV31UpdatesTests {
         #expect(loaded["org.example.app|1.0"]?.summary == "Audio editor and recorder")
         #expect(loaded["org.example.app|1.0"]?.source == .appleIntelligence)
     }
+
+    @Test("AIAdvisorEngine overrides Safe to Trash on shared umbrella directories")
+    func sharedUmbrellaDirectorySafetyGuardrail() {
+        #expect(AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: "~/Library/Group Containers"))
+        #expect(AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: "~/Library/Application Support/"))
+        #expect(!AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: "~/Library/Caches/com.example.app"))
+
+        let ctx = AIAdvisorItemContext(
+            kind: .diskSpaceItem,
+            displayName: "Group Containers",
+            redactedPath: "~/Library/Group Containers",
+            sizeDescription: "33.21 GB",
+            isDirectory: true
+        )
+        let badOutput = "**What It Is**\nShared data.\n\n**Impact of Removing**\nApps may break.\n\n**Recommendation**\nSafe to Trash"
+        let guarded = AIAdvisorEngine.enforceSafetyGuardrails(markdown: badOutput, context: ctx)
+        #expect(guarded.contains("Keep — Drill Down & Clean Selectively"))
+        #expect(!guarded.contains("Safe to Trash"))
+    }
 }
 
 private extension Data {

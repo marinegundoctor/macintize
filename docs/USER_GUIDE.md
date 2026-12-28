@@ -71,6 +71,11 @@ Click the bottom-left status dot (**Limited Access** / **Full Disk Access**) or 
 - **Balanced** — Also checks exact app names (4+ chars) in standard `Library` folders.
 - **Deep** — Adds vendor/product prefix heuristics (unchecked by default for safety).
 
+### Finder Context Menu & Trash Watcher (Sentinel)
+Open **Settings (`⌘,`) → General → Integrations** to toggle:
+- **Finder Context Menu Extension:** Adds **"Uninstall with macintize"** to Finder's right-click menu for any `.app` bundle, jumping straight to its related-file inspector.
+- **Watch Trash for Removed Apps (Sentinel):** Runs a lightweight background agent watching `~/.Trash` to offer leftover cleanup whenever you drag an app to the Trash manually.
+
 ---
 
 ## Disk Space Visualizer

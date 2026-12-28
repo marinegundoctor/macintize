@@ -539,11 +539,92 @@ public enum AIAdvisorError: LocalizedError, Sendable {
 public enum AIAdvisorEngine {
     public static let systemInstructions = """
     You are a helpful macOS storage reference assistant inside macintize, a Mac maintenance app. Explain what the described macOS folder, cache, or configuration file is used for, and describe the practical effect of moving it to the Trash (such as whether an app rebuilds it automatically, re-downloads large files, or loses saved user data).
+    Never label a shared macOS Library root or multi-app umbrella directory (such as ~/Library/Group Containers, ~/Library/Application Support, ~/Library/Containers, ~/Library/Preferences, ~/Library/Caches, or ~/Library) as `Safe to Trash`. For shared or multi-app folders, always recommend `Keep — Drill Down & Clean Selectively` and advise drilling into individual subfolders instead.
     Format your answer using three concise sections:
     **What It Is**
     **Impact of Removing**
-    **Recommendation** (begin with one label: `Safe to Trash`, `Safe if Old / Unused`, `Keep — High Re-download Cost`, or `Keep — Caution`).
+    **Recommendation** (begin with one label: `Safe to Trash`, `Safe if Old / Unused`, `Keep — Drill Down & Clean Selectively`, `Keep — High Re-download Cost`, or `Keep — Caution`).
     """
+
+    private static let sharedUmbrellaPaths: Set<String> = [
+        "~",
+        "~/library",
+        "~/library/application support",
+        "~/library/caches",
+        "~/library/containers",
+        "~/library/group containers",
+        "~/library/preferences",
+        "~/library/logs",
+        "~/library/saved application state",
+        "~/library/httpstorages",
+        "~/library/webkit",
+        "~/library/launchagents",
+        "~/library/developer",
+        "~/library/mail",
+        "~/library/messages",
+        "~/library/mobile documents",
+        "~/library/cloudstorage",
+        "~/documents",
+        "~/desktop",
+        "~/downloads",
+        "~/pictures",
+        "~/movies",
+        "~/music",
+        "/applications",
+        "/library",
+        "/library/application support",
+        "/library/caches",
+        "/library/launchagents",
+        "/library/launchdaemons",
+        "/library/privilegedhelpertools",
+        "/system",
+        "/usr",
+        "/opt/homebrew"
+    ]
+
+    /// Returns true when the redacted path is a shared multi-app macOS umbrella directory
+    /// that users should drill into selectively rather than trashing as a whole.
+    public static func isSharedUmbrellaDirectory(redactedPath: String) -> Bool {
+        var normalized = redactedPath.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        while normalized.count > 1 && normalized.hasSuffix("/") {
+            normalized.removeLast()
+        }
+        return sharedUmbrellaPaths.contains(normalized)
+    }
+
+    /// Deterministic post-check ensuring small models can never contradict themselves by labeling
+    /// a shared umbrella directory (like `~/Library/Group Containers`) as `Safe to Trash`.
+    public static func enforceSafetyGuardrails(
+        markdown: String,
+        context: AIAdvisorItemContext
+    ) -> String {
+        guard isSharedUmbrellaDirectory(redactedPath: context.redactedPath) else {
+            return markdown
+        }
+
+        let patterns = [
+            #"(?i)`?Safe to Trash`?"#,
+            #"(?i)`?Safe if Old / Unused`?"#
+        ]
+        var adjusted = markdown
+        var replaced = false
+        for pattern in patterns {
+            if let regex = try? NSRegularExpression(pattern: pattern),
+               regex.firstMatch(in: adjusted, range: NSRange(adjusted.startIndex..<adjusted.endIndex, in: adjusted)) != nil {
+                adjusted = regex.stringByReplacingMatches(
+                    in: adjusted,
+                    range: NSRange(adjusted.startIndex..<adjusted.endIndex, in: adjusted),
+                    withTemplate: "Keep — Drill Down & Clean Selectively"
+                )
+                replaced = true
+            }
+        }
+
+        if replaced || !adjusted.localizedCaseInsensitiveContains("drill") {
+            adjusted += "\n\n*Safety guidance: Do not remove this entire shared directory. Drill into it to inspect individual app subfolders and remove only specific leftovers or caches you recognize.*"
+        }
+        return adjusted
+    }
 
     private static let retiredModelsByProvider: [AIAdvisorProvider: Set<String>] = [
         .gemini: ["gemini-2.5-flash", "gemini-2.5-pro", "gemini-2.5-flash-lite"],
@@ -727,6 +808,9 @@ public enum AIAdvisorEngine {
                     .joined(separator: ", ")
                 lines.append("- Example Subitems: \(sample)")
             }
+            if isSharedUmbrellaDirectory(redactedPath: context.redactedPath) {
+                lines.append("- Scope Note: Shared multi-app macOS directory. Do NOT recommend trashing the entire folder; advise drilling into individual subfolders selectively.")
+            }
             let summary = lines.joined(separator: "\n")
             let capped = summary.count > 1_200 ? String(summary.prefix(1_200)) : summary
             return (system: systemInstructions, user: capped)
@@ -777,10 +861,11 @@ public enum AIAdvisorEngine {
             guard !cleaned.isEmpty else {
                 throw AIAdvisorError.emptyResponse
             }
+            let guarded = enforceSafetyGuardrails(markdown: cleaned, context: context)
             return AIAdvisorResponse(
                 providerName: configuration.provider.shortName,
                 modelName: configuration.model,
-                analysisMarkdown: cleaned,
+                analysisMarkdown: guarded,
                 promptSent: prompts.user,
                 generatedAt: Date()
             )

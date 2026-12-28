@@ -5,10 +5,9 @@ import Foundation
 final class FinderSyncExtension: FIFinderSync {
     override init() {
         super.init()
-        var urls: Set<URL> = [URL(fileURLWithPath: "/Applications", isDirectory: true)]
-        let userApps = FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Applications", isDirectory: true)
-        urls.insert(userApps)
-        FIFinderSyncController.default().directoryURLs = urls
+        // Watch `/` so APFS firmlinked `/Applications` and real `~/Applications` both match
+        // inside a sandboxed Finder Sync extension; `menu(for:)` still filters strictly to `.app` bundles.
+        FIFinderSyncController.default().directoryURLs = [URL(fileURLWithPath: "/", isDirectory: true)]
     }
 
     override func menu(for menuKind: FIMenuKind) -> NSMenu {

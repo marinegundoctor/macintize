@@ -188,18 +188,23 @@ struct SettingsView: View {
                 }
 
                 Section("Integrations") {
-                    Toggle("Watch Trash for Removed Apps (Sentinel)", isOn: Binding(
-                        get: { model.sentinelEnabled },
-                        set: { model.toggleSentinel($0) }
-                    ))
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle("Watch Trash for Removed Apps (Sentinel)", isOn: Binding(
+                            get: { model.sentinelEnabled },
+                            set: { model.toggleSentinel($0) }
+                        ))
+                        Text("Runs a lightweight background agent that watches ~/.Trash and offers to inspect leftover Library files when you drag an app to the Trash manually.")
+                            .font(type.footnote)
+                            .foregroundStyle(.secondary)
+                    }
 
                     HStack {
-                        VStack(alignment: .leading) {
+                        VStack(alignment: .leading, spacing: 2) {
                             Text("Command-Line Tool")
                             Text(model.doctorReport?.cliSymlinkInstalled == true
                                  ? "Installed at \(MacintizeConstants.cliSymlinkPath)"
                                  : "Links \(MacintizeConstants.cliSymlinkPath) to the bundled CLI.")
-                                .font(type.subtitle)
+                                .font(type.footnote)
                                 .foregroundStyle(.secondary)
                         }
                         Spacer()
@@ -214,14 +219,25 @@ struct SettingsView: View {
                         }
                     }
 
-                    HStack {
-                        Text("Finder Context Menu Extension")
-                        Spacer()
-                        Button("Open System Settings") {
-                            if let url = URL(string: "x-apple.systempreferences:com.apple.LoginItems-Settings.extension") {
-                                NSWorkspace.shared.open(url)
+                    VStack(alignment: .leading, spacing: 6) {
+                        HStack {
+                            Toggle("Finder Context Menu Extension", isOn: Binding(
+                                get: { model.finderExtensionEnabled },
+                                set: { enabled in
+                                    Task { await model.toggleFinderExtension(enabled) }
+                                }
+                            ))
+                            Button("System Settings…") {
+                                if let url = URL(string: "x-apple.systempreferences:com.apple.ExtensionsPreferences") {
+                                    NSWorkspace.shared.open(url)
+                                }
                             }
+                            .controlSize(.small)
+                            .help("Open macOS Extensions settings (General → Login Items & Extensions → Extensions)")
                         }
+                        Text("Adds \"Uninstall with macintize\" to Finder's right-click menu for any .app bundle so you can jump straight to its related-file inspector.")
+                            .font(type.footnote)
+                            .foregroundStyle(.secondary)
                     }
                 }
             }

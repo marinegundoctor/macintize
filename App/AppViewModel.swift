@@ -418,6 +418,7 @@ final class AppViewModel {
     // Diagnostics & Settings
     var doctorReport: DoctorReport?
     var sentinelEnabled = false
+    var finderExtensionEnabled = false
 
     var diskFocusNode: DiskNode? {
         guard let root = diskScanResult?.root else { return nil }
@@ -2129,6 +2130,44 @@ final class AppViewModel {
 
     func refreshDoctor() async {
         doctorReport = await DoctorEngine.runDiagnostics()
+        await refreshFinderExtensionStatus()
+    }
+
+    func refreshFinderExtensionStatus() async {
+        let pluginkit = URL(fileURLWithPath: "/usr/bin/pluginkit")
+        guard let res = try? await SubprocessRunner.runAsync(
+            executable: pluginkit,
+            arguments: ["-m", "-i", MacintizeConstants.finderExtensionBundleID],
+            timeoutSeconds: 10
+        ) else {
+            finderExtensionEnabled = false
+            return
+        }
+        let lines = res.stdout.components(separatedBy: .newlines)
+        finderExtensionEnabled = lines.contains { $0.trimmingCharacters(in: .whitespaces).hasPrefix("+") }
+    }
+
+    func toggleFinderExtension(_ enabled: Bool) async {
+        let pluginkit = URL(fileURLWithPath: "/usr/bin/pluginkit")
+        do {
+            let res = try await SubprocessRunner.runAsync(
+                executable: pluginkit,
+                arguments: ["-e", enabled ? "use" : "ignore", "-i", MacintizeConstants.finderExtensionBundleID],
+                timeoutSeconds: 10
+            )
+            await refreshFinderExtensionStatus()
+            if res.succeeded {
+                setStatus(
+                    enabled
+                        ? "Finder Context Menu Extension enabled. Right-click any .app in Finder for \"Uninstall with macintize\"."
+                        : "Finder Context Menu Extension disabled."
+                )
+            } else {
+                setStatus(res.stderr.isEmpty ? "Could not update Finder extension." : res.stderr, isError: true)
+            }
+        } catch {
+            setStatus("Could not update Finder extension: \(error.localizedDescription)", isError: true)
+        }
     }
 
     func toggleSentinel(_ enabled: Bool) {

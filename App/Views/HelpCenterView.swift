@@ -66,7 +66,8 @@ private let allHelpTopics: [HelpTopic] = [
             ("Match Modes", "Strict uses exact bundle IDs, sandbox container metadata, and App Group entitlements. Balanced adds exact app name matching (4+ chars) in standard Library folders. Deep adds vendor/product heuristics (unchecked by default)."),
             ("Confidence Badges", "Exact (green) matches a bundle ID, sandbox container, or App Group. High (blue) matches the app name. Heuristic (orange) is a looser product-name guess and stays unchecked by default. Hover any badge to see the exact match reason."),
             ("One-Line App Descriptions", "Each row shows a third-line summary sourced from Homebrew cask metadata, Mac App Store lookups (for App Store apps), or on-device Apple Intelligence (marked with ✦), cached locally by bundle ID and version."),
-            ("Filtering & Drag-and-Drop", "Filter by Universal, Apple Silicon, Intel, App Store, Homebrew, Direct, Running, or Not Running. You can also drag any .app bundle straight onto the window.")
+            ("Filtering & Drag-and-Drop", "Filter by Universal, Apple Silicon, Intel, App Store, Homebrew, Direct, Running, or Not Running. You can also drag any .app bundle straight onto the window."),
+            ("Finder Context Menu & Trash Watcher", "Enable Finder Context Menu Extension in Settings → General → Integrations to add \"Uninstall with macintize\" when right-clicking any .app in Finder. Enable Sentinel to watch ~/.Trash for apps you drag to Trash manually.")
         ]
     ),
     HelpTopic(
