@@ -63,16 +63,33 @@ Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will 
 
 ## Screenshots
 
-| Cushion-Shaded Treemap | Top 50 Largest Files & File Inspector |
+| Applications (1-Line Descriptions & Ask AI) | Homebrew Apps Inspector, Dependencies & Zap |
 | :---: | :---: |
+| ![Applications](docs/images/applications.png) | ![Homebrew Apps Inspector](docs/images/homebrew-manager.png) |
+| **Cushion-Shaded Treemap** | **Top 50 Largest Files & File Inspector** |
 | ![Disk Space Treemap](docs/images/disk-treemap.png) | ![Top 50 Files and File Inspector](docs/images/disk-largest-files.png) |
 | **Universal Binary Thinner (Batch Dry-Run)** | **Developer & Build Caches** |
 | ![Universal Thinner](docs/images/universal-thinner.png) | ![Developer Caches](docs/images/developer-caches.png) |
-| **Homebrew Packages & Casks** | **Safe Trash & Undo History** |
-| ![Homebrew Manager](docs/images/homebrew-manager.png) | ![Undo History](docs/images/undo-history.png) |
+| **Orphaned Library Files** | **Safe Trash & Undo History** |
+| ![Orphaned Library Files](docs/images/orphaned-files.png) | ![Undo History](docs/images/undo-history.png) |
+
+### AI Storage Advisor: On-Device vs. Cloud Comparison
+Same folder (`~/Library/Caches/org.swift.swiftpm`), analyzed with **Apple Intelligence (On-Device, free & 100% local)** versus a cloud model (**DeepInfra · Llama-4-Scout**):
+
+| On-Device Apple Intelligence (Free · Local) | Cloud Model (DeepInfra · Llama-4-Scout) |
+| :---: | :---: |
+| ![AI Advisor On-Device Apple Intelligence](docs/images/ai-advisor-apple-intelligence.png) | ![AI Advisor Cloud Model](docs/images/ai-advisor-cloud.png) |
 
 <details>
-<summary>Interactive Guided Tour</summary>
+<summary>More Screenshots (Safety Guardrail, AI Settings, Launch Services, Receipts, CLI & Guided Tour)</summary>
+
+| Shared-Folder Safety Guardrail | AI Advisor Settings |
+| :---: | :---: |
+| ![AI Advisor Shared-Folder Safety Guardrail](docs/images/ai-advisor-safety.png) | ![AI Advisor Settings](docs/images/settings-ai-advisor.png) |
+| **Launch Services Manager** | **Third-Party Installer Receipts** |
+| ![Launch Services](docs/images/launch-services.png) | ![Installer Receipts](docs/images/installer-receipts.png) |
+
+![macintize CLI](docs/images/cli-usage.png)
 
 ![Guided Tour](docs/images/guided-tour.png)
 

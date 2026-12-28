@@ -296,13 +296,15 @@ private struct AppInspectorView: View {
                         }
                     }
 
-                    HStack(spacing: 14) {
+                    HStack(spacing: 12) {
                         HStack(spacing: 4) {
                             Text("Installed:")
                                 .foregroundStyle(AppTheme.mutedText(colorScheme))
                             Text(app.installedDate.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Unknown")
                                 .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .help("Date this app bundle was added to its Applications folder (re-installing from scratch resets this date).")
 
                         HStack(spacing: 4) {
@@ -311,6 +313,8 @@ private struct AppInspectorView: View {
                             Text(app.lastModified.map { $0.formatted(date: .abbreviated, time: .omitted) } ?? "Unknown")
                                 .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .help("Last modified date of the app's Info.plist / bundle.")
 
                         HStack(spacing: 4) {
@@ -327,6 +331,8 @@ private struct AppInspectorView: View {
                                     .foregroundStyle(AppTheme.mutedText(colorScheme))
                             }
                         }
+                        .lineLimit(1)
+                        .fixedSize(horizontal: true, vertical: false)
                         .help("From macOS Spotlight (kMDItemLastUsedDate). Background utilities, login items, and extensions aren't explicitly launched via Finder/Dock and often show 'Not recorded' even when active.")
                     }
                     .font(type.footnote)
@@ -548,6 +554,8 @@ struct BadgePill: View {
     var body: some View {
         Text(text)
             .font(type.badge)
+            .lineLimit(1)
+            .fixedSize(horizontal: true, vertical: false)
             .padding(.horizontal, 6)
             .padding(.vertical, 2)
             .background(tint.opacity(0.16))

@@ -943,6 +943,7 @@ struct DiagnosticsAndV31UpdatesTests {
     func sharedUmbrellaDirectorySafetyGuardrail() {
         #expect(AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: "~/Library/Group Containers"))
         #expect(AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: "~/Library/Application Support/"))
+        #expect(AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: "~/Library/Metadata"))
         #expect(!AIAdvisorEngine.isSharedUmbrellaDirectory(redactedPath: "~/Library/Caches/com.example.app"))
 
         let ctx = AIAdvisorItemContext(

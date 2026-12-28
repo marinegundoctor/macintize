@@ -354,19 +354,46 @@ struct AIAdvisorSheet: View {
                 let trimmed = line.trimmingCharacters(in: .whitespaces)
                 if trimmed.isEmpty {
                     Spacer().frame(height: 2)
-                } else if let attributed = try? AttributedString(
-                    markdown: trimmed,
-                    options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
-                ) {
-                    Text(attributed)
-                        .font(type.body)
+                } else if let heading = parseHeading(trimmed) {
+                    inlineMarkdownText(heading.text)
+                        .font(heading.level <= 2 ? type.rowTitle.weight(.semibold) : type.body.weight(.semibold))
+                        .padding(.top, heading.level <= 2 ? 4 : 2)
                         .fixedSize(horizontal: false, vertical: true)
+                } else if trimmed.hasPrefix("- ") || trimmed.hasPrefix("* ") {
+                    HStack(alignment: .top, spacing: 6) {
+                        Text("•")
+                            .font(type.body.weight(.bold))
+                            .foregroundStyle(.secondary)
+                        inlineMarkdownText(String(trimmed.dropFirst(2)))
+                            .font(type.body)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
                 } else {
-                    Text(trimmed)
+                    inlineMarkdownText(trimmed)
                         .font(type.body)
                         .fixedSize(horizontal: false, vertical: true)
                 }
             }
         }
+    }
+
+    private func parseHeading(_ line: String) -> (level: Int, text: String)? {
+        for prefix in ["#### ", "### ", "## ", "# "] {
+            if line.hasPrefix(prefix) {
+                let text = String(line.dropFirst(prefix.count)).trimmingCharacters(in: .whitespaces)
+                return (prefix.count - 1, text)
+            }
+        }
+        return nil
+    }
+
+    private func inlineMarkdownText(_ text: String) -> Text {
+        if let attributed = try? AttributedString(
+            markdown: text,
+            options: .init(interpretedSyntax: .inlineOnlyPreservingWhitespace)
+        ) {
+            return Text(attributed)
+        }
+        return Text(text)
     }
 }

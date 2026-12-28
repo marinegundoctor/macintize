@@ -71,6 +71,8 @@ Click the bottom-left status dot (**Limited Access** / **Full Disk Access**) or 
 - **Balanced** — Also checks exact app names (4+ chars) in standard `Library` folders.
 - **Deep** — Adds vendor/product prefix heuristics (unchecked by default for safety).
 
+![Applications and Match Modes](images/applications.png)
+
 ### Finder Context Menu & Trash Watcher (Sentinel)
 Open **Settings (`⌘,`) → General → Integrations** to toggle:
 - **Finder Context Menu Extension:** Adds **"Uninstall with macintize"** to Finder's right-click menu for any `.app` bundle, jumping straight to its related-file inspector.
@@ -125,9 +127,13 @@ Click **`ⓘ`** on any row for details, or click **`Subfolders`** to inspect ent
 - **Orphaned Files (`⌘5`):** Checks user `Library` folders against your complete installed app inventory. Includes **Select All** / **Select None** and **Ask AI**.
 - **Launch Services (`⌘8`):** Lists User Agents, Global Agents, and Global Daemons. Use **Missing target only** to isolate broken plists left by deleted apps.
 - **Installer Receipts (`⌘9`):** Uses documented `/usr/sbin/pkgutil` to inspect `.pkg` file lists and forget stale receipts.
-- **Homebrew Apps (`⌘3`):** Lists formulae and casks, upgrades outdated packages, runs `brew cleanup --prune=all`, and toggles an optional daily auto-update LaunchAgent.
+- **Homebrew Apps (`⌘3`):** Split-pane inspector for formulae and casks with dependencies, caveats, Unused Deps (`brew autoremove`), detailed Cleanup feedback, Cask Zap uninstall, and an optional daily auto-update LaunchAgent.
 
-![Homebrew Packages and Casks](images/homebrew-manager.png)
+| Homebrew Apps Inspector | Orphaned Library Files |
+| :---: | :---: |
+| ![Homebrew Apps Inspector](images/homebrew-manager.png) | ![Orphaned Library Files](images/orphaned-files.png) |
+| **Launch Services Manager** | **Installer Receipts** |
+| ![Launch Services](images/launch-services.png) | ![Installer Receipts](images/installer-receipts.png) |
 
 ---
 
@@ -156,6 +162,17 @@ Every removal moves files into `~/.Trash/macintize-<Name>-<Timestamp>/` and logs
 - **Local Server (Ollama / LM Studio / MLX)** (loopback HTTP only, no API key needed) and **Custom OpenAI-Compatible** HTTPS endpoints.
 
 Open **Settings (`⌘,`) → AI Advisor** to save a key (using the clickable portal link or **Copy URL** button), then click **Fetch Models** to load the latest models directly from your provider's live `/models` endpoint.
+
+### On-Device vs. Cloud Model Comparison
+Different models provide different levels of detail on the exact same folder (`~/Library/Caches/org.swift.swiftpm`):
+
+| On-Device Apple Intelligence | Cloud Model (DeepInfra · Llama-4-Scout) |
+| :---: | :---: |
+| ![AI Advisor On-Device Apple Intelligence](images/ai-advisor-apple-intelligence.png) | ![AI Advisor Cloud Model](images/ai-advisor-cloud.png) |
+
+| Shared-Folder Safety Guardrail | AI Advisor Settings |
+| :---: | :---: |
+| ![Shared-Folder Safety Guardrail](images/ai-advisor-safety.png) | ![AI Advisor Settings](images/settings-ai-advisor.png) |
 
 ---
 
@@ -201,3 +218,5 @@ macintize undo [--list | --restore <batch-id>] [--json]
 macintize space [path] [--top <n>] [--json]
 macintize doctor [--json]
 ```
+
+![macintize CLI](images/cli-usage.png)
