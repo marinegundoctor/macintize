@@ -523,33 +523,39 @@ struct DiskSpaceView: View {
             }
 
             if model.diskColorScheme == .byCategory {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(DiskFileCategory.allCases, id: \.self) { category in
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(category.color)
-                                    .frame(width: 7, height: 7)
-                                Text(category.rawValue)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                            }
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 138), spacing: 10, alignment: .leading)],
+                    alignment: .leading,
+                    spacing: 5
+                ) {
+                    ForEach(DiskFileCategory.allCases, id: \.self) { category in
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(category.color)
+                                .frame(width: 7, height: 7)
+                            Text(category.rawValue)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
                         }
                     }
                 }
             } else {
-                ScrollView(.horizontal, showsIndicators: false) {
-                    HStack(spacing: 12) {
-                        ForEach(Array(focus.children.prefix(8).enumerated()), id: \.element.id) { idx, child in
-                            HStack(spacing: 4) {
-                                Circle()
-                                    .fill(DiskFolderPalette.color(forBranchIndex: idx))
-                                    .frame(width: 7, height: 7)
-                                Text(child.name)
-                                    .font(.caption2)
-                                    .foregroundStyle(.secondary)
-                                    .lineLimit(1)
-                            }
+                LazyVGrid(
+                    columns: [GridItem(.adaptive(minimum: 120), spacing: 10, alignment: .leading)],
+                    alignment: .leading,
+                    spacing: 5
+                ) {
+                    ForEach(Array(focus.children.prefix(8).enumerated()), id: \.element.id) { idx, child in
+                        HStack(spacing: 5) {
+                            Circle()
+                                .fill(DiskFolderPalette.color(forBranchIndex: idx))
+                                .frame(width: 7, height: 7)
+                            Text(child.name)
+                                .font(.caption2)
+                                .foregroundStyle(.secondary)
+                                .lineLimit(1)
+                                .truncationMode(.middle)
                         }
                     }
                 }
@@ -1439,12 +1445,14 @@ private struct SunburstChartView: View {
 
     var body: some View {
         GeometryReader { geo in
+            let currentArcs = arcs
+            let effectiveDepth = max(1, currentArcs.map(\.depth).max() ?? 1)
             let side = min(geo.size.width, geo.size.height)
             let center = CGPoint(x: geo.size.width / 2, y: geo.size.height / 2)
-            let outerRadius = max(40, side * 0.47)
-            let innerRadius = outerRadius * 0.31
-            let ringWidth = (outerRadius - innerRadius) / CGFloat(maxDepth)
-            let currentArcs = arcs
+            let outerRadius = max(48, side * 0.485)
+            let innerRatio: CGFloat = effectiveDepth == 1 ? 0.44 : (effectiveDepth == 2 ? 0.36 : 0.30)
+            let innerRadius = outerRadius * innerRatio
+            let ringWidth = (outerRadius - innerRadius) / CGFloat(effectiveDepth)
 
             ZStack {
                 Canvas { context, _ in

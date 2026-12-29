@@ -266,28 +266,33 @@ struct GrooperView: View {
                     }
                 }
                 .labelsHidden()
-                .frame(maxWidth: 320)
+                .frame(minWidth: 165, idealWidth: 230, maxWidth: 280)
 
                 if let profile = model.selectedGrooperProfile {
                     if profile.browser == .custom {
                         BadgePill(text: "Custom Folder", tint: .blue)
+                            .fixedSize()
                     } else if !profile.isBrowserInstalled {
                         BadgePill(text: "App Not Installed · Leftover Data", tint: .secondary)
+                            .fixedSize()
                     } else if profile.isBrowserRunning {
                         HStack(spacing: 6) {
                             BadgePill(text: "\(profile.browser.displayName) Running · Read-Only", tint: .orange)
+                                .fixedSize()
                             Button("Quit \(profile.browser.displayName)") {
                                 Task { await model.quitSelectedGrooperBrowser(profile.browser) }
                             }
                             .controlSize(.small)
                             .buttonStyle(.bordered)
+                            .fixedSize()
                         }
                     } else {
                         BadgePill(text: "\(profile.browser.displayName) Closed · Ready to Edit", tint: .green)
+                            .fixedSize()
                     }
                 }
 
-                Spacer()
+                Spacer(minLength: 8)
 
                 if model.hiddenUninstalledGrooperProfileCount > 0 || model.showUninstalledGrooperProfiles {
                     Toggle("Uninstalled leftovers (\(model.hiddenUninstalledGrooperProfileCount))", isOn: Binding(
@@ -298,6 +303,7 @@ struct GrooperView: View {
                         }
                     ))
                     .font(type.footnote)
+                    .fixedSize()
                     .help("Show leftover profile folders from Chromium browsers that are no longer installed on this Mac.")
                 }
 
@@ -338,8 +344,8 @@ struct GrooperView: View {
                             Text(mode.rawValue).tag(mode)
                         }
                     }
-                    .frame(width: 190)
                     .controlSize(.small)
+                    .fixedSize()
                     .help("Normalized ignores trailing slashes, host casing, and #fragments when detecting duplicate URLs.")
                 }
             }
@@ -371,10 +377,10 @@ struct GrooperView: View {
             } else {
                 HSplitView {
                     tabGroupsListPane
-                        .frame(minWidth: 380, idealWidth: 440, maxWidth: 560, maxHeight: .infinity)
+                        .frame(minWidth: 360, idealWidth: 420, maxWidth: 520, maxHeight: .infinity)
 
                     tabGroupDetailPane
-                        .frame(minWidth: 400, maxWidth: .infinity, maxHeight: .infinity)
+                        .frame(minWidth: 470, maxWidth: .infinity, maxHeight: .infinity)
                 }
             }
         }
@@ -433,12 +439,14 @@ struct GrooperView: View {
                     }
                     .controlSize(.small)
                     .buttonStyle(.bordered)
+                    .fixedSize()
 
                     Button("None") {
                         model.selectedGrooperGroupIDs.removeAll()
                     }
                     .controlSize(.small)
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     .disabled(model.selectedGrooperGroupIDs.isEmpty)
 
                     Button("Dupes (\(analysis.redundantDuplicateGroupIDs.count))") {
@@ -446,6 +454,7 @@ struct GrooperView: View {
                     }
                     .controlSize(.small)
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     .disabled(analysis.redundantDuplicateGroupIDs.isEmpty)
                     .help("Select redundant duplicate groups while keeping the largest/newest copy of each cluster")
 
@@ -454,9 +463,10 @@ struct GrooperView: View {
                     }
                     .controlSize(.small)
                     .buttonStyle(.bordered)
+                    .fixedSize()
                     .disabled(analysis.emptyGroupIDs.isEmpty)
 
-                    Spacer()
+                    Spacer(minLength: 0)
                 }
             }
             .padding(10)
@@ -553,6 +563,7 @@ struct GrooperView: View {
                         .disabled(allIntraCount == 0)
                     }
                     .controlSize(.small)
+                    .fixedSize()
                     .disabled(model.isMutatingGrooper)
                     .help("Removes duplicate URLs inside the same group while keeping cross-group tabs untouched.")
 
@@ -578,10 +589,11 @@ struct GrooperView: View {
                         .disabled(allCrossCount == 0)
                     }
                     .controlSize(.small)
+                    .fixedSize()
                     .disabled(model.isMutatingGrooper)
                     .help("Optionally removes tabs shared across multiple groups using your chosen keep strategy.")
 
-                    Spacer()
+                    Spacer(minLength: 4)
 
                     Button(role: isSelectedBrowserRunning ? nil : .destructive) {
                         runIfSelectedBrowserClosed {
@@ -599,6 +611,7 @@ struct GrooperView: View {
                     .buttonStyle(.borderedProminent)
                     .tint(isSelectedBrowserRunning ? .orange : .red)
                     .controlSize(.small)
+                    .fixedSize()
                     .disabled(model.isMutatingGrooper || model.selectedGrooperGroupIDs.isEmpty)
                     .help(isSelectedBrowserRunning ? "Browser is running — click for details" : "Delete selected saved tab groups (creates automatic backup first)")
                 }
@@ -668,6 +681,7 @@ struct GrooperView: View {
                         }
                         .controlSize(.small)
                         .buttonStyle(.bordered)
+                        .fixedSize()
                         .disabled(group.tabs.isEmpty)
 
                         Button("Select Intra Dupes (\(intraInGroup.count))") {
@@ -675,6 +689,7 @@ struct GrooperView: View {
                         }
                         .controlSize(.small)
                         .buttonStyle(.bordered)
+                        .fixedSize()
                         .disabled(intraInGroup.isEmpty)
 
                         Button("Clear") {
@@ -682,9 +697,10 @@ struct GrooperView: View {
                         }
                         .controlSize(.small)
                         .buttonStyle(.bordered)
+                        .fixedSize()
                         .disabled(selectedTabsInGroup.isEmpty)
 
-                        Spacer()
+                        Spacer(minLength: 4)
 
                         Button(role: isSelectedBrowserRunning ? nil : .destructive) {
                             runIfSelectedBrowserClosed {
@@ -699,6 +715,7 @@ struct GrooperView: View {
                         .buttonStyle(.borderedProminent)
                         .tint(isSelectedBrowserRunning ? .orange : .red)
                         .controlSize(.small)
+                        .fixedSize()
                         .disabled(model.isMutatingGrooper || model.selectedGrooperTabIDs.isEmpty)
                         .help(isSelectedBrowserRunning ? "Browser is running — click for details" : "Delete selected tabs (creates automatic backup first)")
                     }
@@ -1012,6 +1029,7 @@ struct GrooperView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .fixedSize()
                             .disabled(model.isMutatingGrooper || model.selectedGrooperBookmarkIDs.isEmpty || snap.folders.isEmpty)
 
                             Button("Remove Empty Folders (\(snap.emptyFolderIDs.count))") {
@@ -1021,9 +1039,10 @@ struct GrooperView: View {
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
+                            .fixedSize()
                             .disabled(model.isMutatingGrooper || snap.emptyFolderIDs.isEmpty)
 
-                            Spacer()
+                            Spacer(minLength: 4)
 
                             Button(role: isSelectedBrowserRunning ? nil : .destructive) {
                                 runIfSelectedBrowserClosed {
@@ -1038,6 +1057,7 @@ struct GrooperView: View {
                             .buttonStyle(.borderedProminent)
                             .tint(isSelectedBrowserRunning ? .orange : .red)
                             .controlSize(.small)
+                            .fixedSize()
                             .disabled(model.isMutatingGrooper || model.selectedGrooperBookmarkIDs.isEmpty)
                             .help(isSelectedBrowserRunning ? "Browser is running — click for details" : "Delete selected bookmarks (creates automatic backup first)")
                         }
