@@ -7,27 +7,29 @@ public enum OrphanScanner {
     private static let systemIgnoredPrefixes: [String] = [
         "com.apple.",
         "group.com.apple.",
-        "systemgroup.com.apple."
+        "systemgroup.com.apple.",
+        "org.sparkle-project.",
+        "org.swift.swiftpm"
     ]
 
     private static let systemIgnoredNames: Set<String> = [
-        ".DS_Store",
-        "AddressBook",
-        "AskPermission",
-        "CallHistoryDB",
-        "CallHistoryTransactions",
-        "CloudDocs",
-        "CrashReporter",
-        "DiskImages",
-        "FaceTime",
-        "FileProvider",
+        ".ds_store",
+        "addressbook",
+        "askpermission",
+        "callhistorydb",
+        "callhistorytransactions",
+        "clouddocs",
+        "crashreporter",
+        "diskimages",
+        "facetime",
+        "fileprovider",
         "icdd",
-        "iCloud",
-        "Instruments",
-        "Knowledge",
-        "MobileSync",
-        "SyncServices",
-        "Xcode",
+        "icloud",
+        "instruments",
+        "knowledge",
+        "mobilesync",
+        "syncservices",
+        "xcode",
         "com.margun.macintize"
     ]
 
@@ -77,6 +79,7 @@ public enum OrphanScanner {
 
                 let metaID = (category == .container) ? containerIndex[name] : nil
                 let candidateID = (metaID ?? stripKnownSuffixes(from: name)).lowercased()
+                if shouldIgnore(name: candidateID) { continue }
 
                 // Only flag entries that look like reverse-DNS bundle identifiers in standard directories
                 // (dramatically lowers false positives compared to arbitrary folder name heuristics).
@@ -122,9 +125,14 @@ public enum OrphanScanner {
     }
 
     private static func shouldIgnore(name: String) -> Bool {
-        if systemIgnoredNames.contains(name) { return true }
-        let lower = name.lowercased()
-        return systemIgnoredPrefixes.contains { lower.hasPrefix($0) }
+        let lowerRaw = name.lowercased()
+        let lowerStripped = stripKnownSuffixes(from: name).lowercased()
+        if systemIgnoredNames.contains(lowerRaw) || systemIgnoredNames.contains(lowerStripped) {
+            return true
+        }
+        return systemIgnoredPrefixes.contains {
+            lowerRaw.hasPrefix($0) || lowerStripped.hasPrefix($0)
+        }
     }
 
     private static func stripKnownSuffixes(from name: String) -> String {

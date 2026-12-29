@@ -65,20 +65,52 @@ public enum AppInventoryScanner {
         return apps.sorted { $0.name.localizedStandardCompare($1.name) == .orderedAscending }
     }
 
-    /// Fast inventory of all installed bundle IDs and names (including `/System/Applications`
-    /// and `/System/Library/CoreServices`) used by `OrphanScanner` to avoid false positives.
+    /// Resolves `Info.plist` for macOS `.app` bundles (`Contents/Info.plist`),
+    /// Apple Silicon iOS/iPadOS apps (`WrappedBundle/Info.plist`), and flat extension bundles (`Info.plist`).
+    public static func resolveInfoPlistURL(for bundleURL: URL) -> URL? {
+        let fm = FileManager.default
+        let candidates = [
+            bundleURL.appendingPathComponent("Contents/Info.plist"),
+            bundleURL.appendingPathComponent("WrappedBundle/Info.plist"),
+            bundleURL.appendingPathComponent("Versions/Current/Resources/Info.plist"),
+            bundleURL.appendingPathComponent("Resources/Info.plist"),
+            bundleURL.appendingPathComponent("Info.plist")
+        ]
+        return candidates.first { fm.fileExists(atPath: $0.path) }
+    }
+
+    /// Fast inventory of all installed bundle IDs and names (including `/System/Applications`,
+    /// `/System/Library/CoreServices`, iOS/iPadOS `WrappedBundle` apps, embedded helpers/frameworks,
+    /// `/Library/Application Support` helper apps, and active LaunchAgents/Daemons)
+    /// used by `OrphanScanner` to avoid false positives.
     public static func collectAllInstalledIdentifiers(
         customDirectories: [URL] = []
     ) -> (bundleIDs: Set<String>, normalizedNames: Set<String>) {
+        let fm = FileManager.default
         let dirs = defaultSearchDirectories() + systemProtectedAppDirectories() + customDirectories
-        let urls = collectAppBundleURLs(in: dirs)
+        var urls = collectAppBundleURLs(in: dirs)
 
-        var bundleIDs = Set<String>()
-        var names = Set<String>()
+        // Also discover helper `.app` bundles installed in standard system support folders
+        // (e.g., Microsoft AutoUpdate in /Library/Application Support/Microsoft/MAU2.0, Logitech helpers).
+        let helperAppRoots = [
+            URL(fileURLWithPath: "/Library/Application Support", isDirectory: true),
+            URL(fileURLWithPath: "/Library/Input Methods", isDirectory: true),
+            URL(fileURLWithPath: "/Library/PreferencePanes", isDirectory: true)
+        ]
+        urls.append(contentsOf: collectAppBundleURLs(in: helperAppRoots, maxDepth: 3))
 
-        for url in urls {
-            let plistURL = url.appendingPathComponent("Contents/Info.plist")
-            if let dict = NSDictionary(contentsOf: plistURL) as? [String: Any] {
+        var bundleIDs = Set<String>([
+            MacintizeConstants.bundleID.lowercased(),
+            MacintizeConstants.finderExtensionBundleID.lowercased(),
+            MacintizeConstants.helperBundleID.lowercased(),
+            MacintizeConstants.sentinelBundleID.lowercased(),
+            MacintizeConstants.brewAutoUpdateLabel.lowercased()
+        ])
+        var names = Set<String>([MacintizeConstants.appName.lowercased()])
+
+        func recordBundleInfo(at bundleURL: URL) {
+            if let plistURL = resolveInfoPlistURL(for: bundleURL),
+               let dict = NSDictionary(contentsOf: plistURL) as? [String: Any] {
                 if let bid = dict["CFBundleIdentifier"] as? String, !bid.isEmpty {
                     bundleIDs.insert(bid.lowercased())
                 }
@@ -86,27 +118,89 @@ public enum AppInventoryScanner {
                     names.insert(name.lowercased())
                 }
             }
-            let fileName = url.deletingPathExtension().lastPathComponent
+            let fileName = bundleURL.deletingPathExtension().lastPathComponent
             if !fileName.isEmpty {
                 names.insert(fileName.lowercased())
             }
         }
 
-        // Also index embedded XPCServices / PlugIns / Helper apps so their containers are never flagged as orphaned.
+        let embeddedSubdirs = [
+            "Contents/Library/LoginItems",
+            "Contents/PlugIns",
+            "Contents/Helpers",
+            "Contents/XPCServices",
+            "Contents/Frameworks",
+            "Contents/SharedSupport",
+            "Contents/Resources",
+            "WrappedBundle/PlugIns",
+            "WrappedBundle/Extensions",
+            "WrappedBundle/Frameworks"
+        ]
+        let embeddedBundleExts: Set<String> = ["app", "appex", "xpc", "framework", "bundle", "plugin"]
+
         for url in urls {
-            for sub in ["Contents/Library/LoginItems", "Contents/PlugIns", "Contents/Helpers"] {
+            recordBundleInfo(at: url)
+
+            // Also index embedded XPCServices / PlugIns / Helper apps / Frameworks so their containers
+            // and preferences are never flagged as orphaned.
+            for sub in embeddedSubdirs {
                 let subDir = url.appendingPathComponent(sub, isDirectory: true)
-                guard let entries = try? FileManager.default.contentsOfDirectory(
+                guard let entries = try? fm.contentsOfDirectory(
                     at: subDir,
                     includingPropertiesForKeys: nil,
                     options: [.skipsHiddenFiles]
                 ) else { continue }
                 for entry in entries {
-                    let plistURL = entry.appendingPathComponent("Contents/Info.plist")
-                    if let dict = NSDictionary(contentsOf: plistURL) as? [String: Any],
+                    if sub == "Contents/Resources" && !embeddedBundleExts.contains(entry.pathExtension.lowercased()) {
+                        continue
+                    }
+                    if let plistURL = resolveInfoPlistURL(for: entry),
+                       let dict = NSDictionary(contentsOf: plistURL) as? [String: Any],
                        let bid = dict["CFBundleIdentifier"] as? String, !bid.isEmpty {
                         bundleIDs.insert(bid.lowercased())
                     }
+                    // Frameworks (e.g. Sparkle.framework) often embed helper `.app`/`.xpc` bundles inside Versions/Current/
+                    if entry.pathExtension.lowercased() == "framework" {
+                        for fwSub in ["Versions/Current/XPCServices", "Versions/Current/Resources", "XPCServices", "Resources"] {
+                            let fwDir = entry.appendingPathComponent(fwSub, isDirectory: true)
+                            guard let fwEntries = try? fm.contentsOfDirectory(
+                                at: fwDir,
+                                includingPropertiesForKeys: nil,
+                                options: [.skipsHiddenFiles]
+                            ) else { continue }
+                            for fwEntry in fwEntries where embeddedBundleExts.contains(fwEntry.pathExtension.lowercased()) {
+                                if let plistURL = resolveInfoPlistURL(for: fwEntry),
+                                   let dict = NSDictionary(contentsOf: plistURL) as? [String: Any],
+                                   let bid = dict["CFBundleIdentifier"] as? String, !bid.isEmpty {
+                                    bundleIDs.insert(bid.lowercased())
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+        }
+
+        // Index active LaunchAgents / LaunchDaemons whose target executable still exists on disk
+        // (so legitimate background services like com.logi.cp-dev-mgr aren't flagged, while broken ones don't mask orphans).
+        let launchDirs = [
+            SystemPaths.homeDirectory.appendingPathComponent("Library/LaunchAgents", isDirectory: true),
+            URL(fileURLWithPath: "/Library/LaunchAgents", isDirectory: true),
+            URL(fileURLWithPath: "/Library/LaunchDaemons", isDirectory: true)
+        ]
+        for launchDir in launchDirs {
+            guard let plists = try? fm.contentsOfDirectory(
+                at: launchDir,
+                includingPropertiesForKeys: nil,
+                options: [.skipsHiddenFiles]
+            ) else { continue }
+            for plistURL in plists where plistURL.pathExtension.lowercased() == "plist" {
+                guard let dict = NSDictionary(contentsOf: plistURL) as? [String: Any],
+                      let label = dict["Label"] as? String, !label.isEmpty else { continue }
+                let program = (dict["Program"] as? String)
+                    ?? (dict["ProgramArguments"] as? [String])?.first
+                if let program, !program.isEmpty, fm.fileExists(atPath: program) {
+                    bundleIDs.insert(label.lowercased())
                 }
             }
         }
@@ -128,7 +222,9 @@ public enum AppInventoryScanner {
             return nil
         }
 
-        let infoPlistURL = resolvedURL.appendingPathComponent("Contents/Info.plist")
+        let infoPlistURL = resolveInfoPlistURL(for: resolvedURL)
+            ?? resolvedURL.appendingPathComponent("Contents/Info.plist")
+        let isWrappediOS = infoPlistURL.path.contains("/WrappedBundle/")
         let info = (NSDictionary(contentsOf: infoPlistURL) as? [String: Any]) ?? [:]
 
         let bundleID = (info["CFBundleIdentifier"] as? String) ?? ""
@@ -142,13 +238,18 @@ public enum AppInventoryScanner {
 
         let architecture: MachOArchitecture
         if let execName {
-            let execURL = resolvedURL.appendingPathComponent("Contents/MacOS/\(execName)")
+            let execURL = isWrappediOS
+                ? resolvedURL.appendingPathComponent("WrappedBundle/\(execName)")
+                : resolvedURL.appendingPathComponent("Contents/MacOS/\(execName)")
             architecture = MachOThinner.detectArchitecture(ofExecutable: execURL)
         } else {
             architecture = .unknown
         }
 
         let isAppStore = fm.fileExists(atPath: resolvedURL.appendingPathComponent("Contents/_MASReceipt/receipt").path)
+            || fm.fileExists(atPath: resolvedURL.appendingPathComponent("WrappedBundle/SC_Info").path)
+            || fm.fileExists(atPath: resolvedURL.appendingPathComponent("Wrapper/iTunesMetadata.plist").path)
+            || isWrappediOS
         let isSystem = resolvedURL.path.hasPrefix("/System/") || resolvedURL.path == "/Applications/Safari.app"
         let caskToken = caskByAppName[resolvedURL.lastPathComponent.lowercased()]
 
@@ -267,13 +368,13 @@ public enum AppInventoryScanner {
         return total
     }
 
-    private static func collectAppBundleURLs(in directories: [URL]) -> [URL] {
+    private static func collectAppBundleURLs(in directories: [URL], maxDepth: Int = 2) -> [URL] {
         let fm = FileManager.default
         var seen = Set<String>()
         var result: [URL] = []
 
         func walk(_ dir: URL, depth: Int) {
-            guard depth <= 2,
+            guard depth <= maxDepth,
                   let items = try? fm.contentsOfDirectory(
                       at: dir,
                       includingPropertiesForKeys: [.isDirectoryKey, .isSymbolicLinkKey],

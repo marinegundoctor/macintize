@@ -735,7 +735,12 @@ struct DiagnosticsAndV31UpdatesTests {
 
         let suiteName = "com.margun.macintize.tests.\(UUID().uuidString)"
         let defaults = try #require(UserDefaults(suiteName: suiteName))
-        defer { defaults.removePersistentDomain(forName: suiteName) }
+        defer {
+            defaults.removePersistentDomain(forName: suiteName)
+            let plistPath = SystemPaths.homeDirectory
+                .appendingPathComponent("Library/Preferences/\(suiteName).plist")
+            try? fm.removeItem(at: plistPath)
+        }
 
         let logger = DiagnosticLogger(logDirectoryURL: dir, defaults: defaults)
         #expect(logger.verbosity == .brief)
@@ -957,6 +962,65 @@ struct DiagnosticsAndV31UpdatesTests {
         let guarded = AIAdvisorEngine.enforceSafetyGuardrails(markdown: badOutput, context: ctx)
         #expect(guarded.contains("Keep — Drill Down & Clean Selectively"))
         #expect(!guarded.contains("Safe to Trash"))
+    }
+
+    @Test("AppInventoryScanner and OrphanScanner handle iOS WrappedBundle apps and strip plist suffixes")
+    func wrappediOSBundleAndOrphanExclusions() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-wrapped-\(UUID().uuidString)")
+        let appsDir = root.appendingPathComponent("Apps", isDirectory: true)
+        let appURL = appsDir.appendingPathComponent("Weather Mate.app", isDirectory: true)
+        let wrapperApp = appURL.appendingPathComponent("Wrapper/Weather Mate Pro.app", isDirectory: true)
+        let pluginURL = wrapperApp.appendingPathComponent("PlugIns/TodayWidget.appex", isDirectory: true)
+        try fm.createDirectory(at: pluginURL, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        try fm.createSymbolicLink(
+            atPath: appURL.appendingPathComponent("WrappedBundle").path,
+            withDestinationPath: "Wrapper/Weather Mate Pro.app"
+        )
+
+        let appInfo: NSDictionary = [
+            "CFBundleIdentifier": "net.WeatherMate.WeatherMate",
+            "CFBundleDisplayName": "Weather Mate",
+            "CFBundleShortVersionString": "4.2"
+        ]
+        appInfo.write(to: wrapperApp.appendingPathComponent("Info.plist"), atomically: true)
+
+        let pluginInfo: NSDictionary = [
+            "CFBundleIdentifier": "net.WeatherMate.WeatherMate.TodayWidget"
+        ]
+        pluginInfo.write(to: pluginURL.appendingPathComponent("Info.plist"), atomically: true)
+
+        let inspected = try #require(AppInventoryScanner.inspectApp(at: appURL, includeSizes: false))
+        #expect(inspected.bundleIdentifier == "net.WeatherMate.WeatherMate")
+        #expect(inspected.source == .appStore)
+
+        let ids = AppInventoryScanner.collectAllInstalledIdentifiers(customDirectories: [appsDir])
+        #expect(ids.bundleIDs.contains("net.weathermate.weathermate"))
+        #expect(ids.bundleIDs.contains("net.weathermate.weathermate.todaywidget"))
+
+        // Verify OrphanScanner ignores wrapped iOS app containers, macintize's own plist, Sparkle, and SwiftPM
+        let fakeHome = root.appendingPathComponent("Home", isDirectory: true)
+        let prefsDir = fakeHome.appendingPathComponent("Library/Preferences", isDirectory: true)
+        let cachesDir = fakeHome.appendingPathComponent("Library/Caches", isDirectory: true)
+        try fm.createDirectory(at: prefsDir, withIntermediateDirectories: true)
+        try fm.createDirectory(at: cachesDir, withIntermediateDirectories: true)
+
+        try Data().write(to: prefsDir.appendingPathComponent("com.margun.macintize.plist"))
+        try Data().write(to: prefsDir.appendingPathComponent("org.sparkle-project.Sparkle.Autoupdate.plist"))
+        try Data().write(to: prefsDir.appendingPathComponent("net.WeatherMate.WeatherMate.plist"))
+        try Data().write(to: prefsDir.appendingPathComponent("com.uninstalled.oldapp.plist"))
+        try fm.createDirectory(at: cachesDir.appendingPathComponent("org.swift.swiftpm"), withIntermediateDirectories: true)
+
+        let orphans = OrphanScanner.scanOrphans(
+            installedBundleIDs: ids.bundleIDs,
+            installedAppNames: ids.normalizedNames,
+            searchLocations: [(prefsDir, .preferences), (cachesDir, .cache)],
+            homeDirectory: fakeHome
+        )
+        let foundIDs = Set(orphans.map { $0.inferredIdentifier.lowercased() })
+        #expect(foundIDs == ["com.uninstalled.oldapp"])
     }
 }
 
