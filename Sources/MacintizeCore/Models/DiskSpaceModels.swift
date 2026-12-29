@@ -237,6 +237,97 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
             children: newChildren
         )
     }
+
+    /// Inserts (or replaces) `newNode` inside the directory matching `parentPath`,
+    /// propagating byte/file-count deltas up the tree and keeping children sorted largest-first.
+    public func inserting(child newNode: DiskNode, intoDirectoryAt parentPath: String) -> DiskNode {
+        let normalizedParent = PathSafetyPolicy.normalizePath(parentPath)
+        let normalizedSelf = PathSafetyPolicy.normalizePath(path)
+
+        if isDirectory && normalizedSelf == normalizedParent {
+            var newChildren: [DiskNode] = []
+            newChildren.reserveCapacity(children.count + 1)
+            var existingBytes: Int64 = 0
+            var existingFiles = 0
+
+            for child in children {
+                if !child.isAggregatedGroup && PathSafetyPolicy.normalizePath(child.path) == PathSafetyPolicy.normalizePath(newNode.path) {
+                    existingBytes += child.sizeBytes
+                    existingFiles += child.fileCount
+                } else {
+                    newChildren.append(child)
+                }
+            }
+
+            newChildren.append(newNode)
+            newChildren.sort { lhs, rhs in
+                if lhs.isAggregatedGroup != rhs.isAggregatedGroup {
+                    return !lhs.isAggregatedGroup && rhs.isAggregatedGroup
+                }
+                return lhs.sizeBytes > rhs.sizeBytes
+            }
+
+            let deltaBytes = newNode.sizeBytes - existingBytes
+            let deltaFiles = newNode.fileCount - existingFiles
+            return DiskNode(
+                id: id,
+                name: name,
+                path: path,
+                sizeBytes: max(0, sizeBytes + deltaBytes),
+                fileCount: max(0, fileCount + deltaFiles),
+                isDirectory: isDirectory,
+                isPackage: isPackage,
+                isAggregatedGroup: isAggregatedGroup,
+                category: category,
+                children: newChildren
+            )
+        }
+
+        guard !children.isEmpty else { return self }
+        let parentPrefix = normalizedSelf == "/" ? "/" : normalizedSelf + "/"
+        guard normalizedParent.hasPrefix(parentPrefix) else { return self }
+
+        var newChildren: [DiskNode] = []
+        newChildren.reserveCapacity(children.count)
+        var deltaBytes: Int64 = 0
+        var deltaFiles = 0
+        var modified = false
+
+        for child in children {
+            let childNorm = PathSafetyPolicy.normalizePath(child.path)
+            let childPrefix = childNorm == "/" ? "/" : childNorm + "/"
+            if child.isDirectory && !child.isAggregatedGroup && (childNorm == normalizedParent || normalizedParent.hasPrefix(childPrefix)) {
+                let updated = child.inserting(child: newNode, intoDirectoryAt: normalizedParent)
+                deltaBytes += updated.sizeBytes - child.sizeBytes
+                deltaFiles += updated.fileCount - child.fileCount
+                newChildren.append(updated)
+                modified = true
+            } else {
+                newChildren.append(child)
+            }
+        }
+
+        guard modified else { return self }
+        newChildren.sort { lhs, rhs in
+            if lhs.isAggregatedGroup != rhs.isAggregatedGroup {
+                return !lhs.isAggregatedGroup && rhs.isAggregatedGroup
+            }
+            return lhs.sizeBytes > rhs.sizeBytes
+        }
+
+        return DiskNode(
+            id: id,
+            name: name,
+            path: path,
+            sizeBytes: max(0, sizeBytes + deltaBytes),
+            fileCount: max(0, fileCount + deltaFiles),
+            isDirectory: isDirectory,
+            isPackage: isPackage,
+            isAggregatedGroup: isAggregatedGroup,
+            category: category,
+            children: newChildren
+        )
+    }
 }
 
 public struct DiskLargestFile: Identifiable, Codable, Sendable, Equatable {

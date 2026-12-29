@@ -193,8 +193,25 @@ struct ContentView: View {
                             .font(.callout)
                             .lineLimit(2)
                         Spacer()
+                        if model.selectedSection == .diskSpace && !banner.isError && model.lastDiskCompression != nil {
+                            Button {
+                                Task { await model.undoLastDiskCompression() }
+                            } label: {
+                                Label(
+                                    model.isUndoingCompression ? "Undoing…" : "Undo Compression",
+                                    systemImage: "arrow.uturn.backward"
+                                )
+                            }
+                            .buttonStyle(.bordered)
+                            .controlSize(.small)
+                            .disabled(model.isUndoingCompression)
+                            .help("Remove the created archive and restore the original if it was moved to Trash")
+                        }
                         Button {
                             model.statusBanner = nil
+                            if model.selectedSection == .diskSpace {
+                                model.lastDiskCompression = nil
+                            }
                         } label: {
                             Image(systemName: "xmark")
                                 .font(.caption)

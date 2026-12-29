@@ -264,6 +264,13 @@ struct DiskCompressionTarget: Identifiable {
     let forcedPostAction: DiskCompressionPostAction?
 }
 
+struct LastDiskCompression {
+    let result: DiskCompressionResult
+    let parentPath: String
+    let originalNode: DiskNode?
+    let originalLargestFile: DiskLargestFile?
+}
+
 enum SettingsTab: String, Hashable {
     case general
     case aiAdvisor
@@ -476,6 +483,8 @@ final class AppViewModel {
     var showCompressionOptionsSheet = false
     var isCompressingDiskItem = false
     var compressionProgressText = ""
+    var lastDiskCompression: LastDiskCompression?
+    var isUndoingCompression = false
     @ObservationIgnored private var diskScanTask: Task<Void, Never>?
 
     // Undo history
@@ -553,6 +562,7 @@ final class AppViewModel {
         largestFilesSearchText = ""
         selectedDiskItems.removeAll()
         diskFocusPath = nil
+        lastDiskCompression = nil
 
         diskScanTask = Task { [weak self] in
             do {
@@ -2104,6 +2114,13 @@ final class AppViewModel {
             effective.postAction = .keepOriginal
         }
 
+        let originalPath = PathSafetyPolicy.normalizePath(target.url.path)
+        let parentPath = target.url.standardizedFileURL.deletingLastPathComponent().path
+        let existingOriginalNode = diskScanResult?.root.node(atPath: originalPath)
+        let existingLargestFile = diskScanResult?.largestFiles.first {
+            PathSafetyPolicy.normalizePath($0.path) == originalPath
+        }
+
         do {
             let result = try await DiskCompressionEngine.compress(itemAt: target.url, settings: effective)
             if result.originalTrashed {
@@ -2118,6 +2135,83 @@ final class AppViewModel {
                     )
                 }
             }
+
+            // Update the live Disk Space scan tree in memory immediately (no full rescan required).
+            if let existing = diskScanResult {
+                var updatedRoot = existing.root
+                let sourceNorm = PathSafetyPolicy.normalizePath(result.sourceURL.path)
+                let archiveNorm = PathSafetyPolicy.normalizePath(result.archiveURL.path)
+
+                if result.originalTrashed {
+                    updatedRoot = updatedRoot.removing(paths: [sourceNorm]) ?? DiskNode(
+                        name: existing.root.name,
+                        path: existing.root.path,
+                        sizeBytes: 0,
+                        fileCount: 0,
+                        isDirectory: true,
+                        isPackage: existing.root.isPackage,
+                        category: existing.root.category,
+                        children: []
+                    )
+                }
+
+                let archiveNode = DiskNode(
+                    name: result.archiveURL.lastPathComponent,
+                    path: archiveNorm,
+                    sizeBytes: result.archiveBytes,
+                    fileCount: 1,
+                    isDirectory: false,
+                    isPackage: false,
+                    category: .archives,
+                    children: []
+                )
+                updatedRoot = updatedRoot.inserting(child: archiveNode, intoDirectoryAt: parentPath)
+
+                var updatedLargest = existing.largestFiles.filter { file in
+                    let fPath = PathSafetyPolicy.normalizePath(file.path)
+                    if fPath == archiveNorm { return false }
+                    if result.originalTrashed {
+                        let prefix = sourceNorm == "/" ? "/" : sourceNorm + "/"
+                        if fPath == sourceNorm || fPath.hasPrefix(prefix) { return false }
+                    }
+                    return true
+                }
+                if result.archiveBytes > 0 {
+                    updatedLargest.append(DiskLargestFile(
+                        name: result.archiveURL.lastPathComponent,
+                        path: archiveNorm,
+                        sizeBytes: result.archiveBytes,
+                        category: .archives,
+                        modifiedAt: Date()
+                    ))
+                    updatedLargest.sort { $0.sizeBytes > $1.sizeBytes }
+                    let cap = max(50, existing.largestFiles.count)
+                    if updatedLargest.count > cap {
+                        updatedLargest.removeLast(updatedLargest.count - cap)
+                    }
+                }
+
+                let updatedVolume = DiskSpaceScanner.volumeCapacity(for: diskScanTargetURL)
+                diskScanResult = DiskScanResult(
+                    root: updatedRoot,
+                    largestFiles: updatedLargest,
+                    volume: updatedVolume,
+                    elapsedSeconds: existing.elapsedSeconds,
+                    totalFiles: updatedRoot.fileCount,
+                    totalDirectories: existing.totalDirectories,
+                    categoryTotals: existing.categoryTotals
+                )
+                if let selID = selectedLargestFileID, !updatedLargest.contains(where: { $0.id == selID }) {
+                    selectedLargestFileID = updatedLargest.first?.id
+                }
+            }
+
+            lastDiskCompression = LastDiskCompression(
+                result: result,
+                parentPath: parentPath,
+                originalNode: existingOriginalNode,
+                originalLargestFile: existingLargestFile
+            )
 
             let archiveSize = Formatting.byteString(result.archiveBytes)
             let originalSize = Formatting.byteString(result.originalBytes)
@@ -2145,6 +2239,77 @@ final class AppViewModel {
             DiagnosticLogger.shared.error(category: "DiskCompression", error.localizedDescription)
             setStatus(error.localizedDescription, isError: true, section: .diskSpace)
         }
+    }
+
+    func undoLastDiskCompression() async {
+        guard let record = lastDiskCompression, !isUndoingCompression else { return }
+        isUndoingCompression = true
+        defer { isUndoingCompression = false }
+
+        let fm = FileManager.default
+        let archiveURL = record.result.archiveURL
+        let sourceURL = record.result.sourceURL
+        let archiveNorm = PathSafetyPolicy.normalizePath(archiveURL.path)
+
+        if record.result.originalTrashed {
+            guard let batch = record.result.trashBatch else {
+                setStatus("Could not restore original automatically — check Undo History to restore \(sourceURL.lastPathComponent).", isError: true, section: .diskSpace)
+                return
+            }
+            let restoreOutcome = await TrashAndUndoEngine.restore(batch: batch)
+            reloadUndoLedger()
+            guard fm.fileExists(atPath: sourceURL.path) else {
+                let reason = restoreOutcome.failures.first ?? "Original could not be restored from Trash."
+                setStatus("Undo aborted — kept \(archiveURL.lastPathComponent). \(reason)", isError: true, section: .diskSpace)
+                return
+            }
+        }
+
+        if fm.fileExists(atPath: archiveURL.path) {
+            do {
+                try fm.removeItem(at: archiveURL)
+            } catch {
+                setStatus("Could not remove \(archiveURL.lastPathComponent): \(error.localizedDescription)", isError: true, section: .diskSpace)
+                return
+            }
+        }
+
+        if let existing = diskScanResult {
+            var updatedRoot = existing.root.removing(paths: [archiveNorm]) ?? existing.root
+            if record.result.originalTrashed, let originalNode = record.originalNode {
+                updatedRoot = updatedRoot.inserting(child: originalNode, intoDirectoryAt: record.parentPath)
+            }
+
+            var updatedLargest = existing.largestFiles.filter { PathSafetyPolicy.normalizePath($0.path) != archiveNorm }
+            if record.result.originalTrashed, let originalLargest = record.originalLargestFile {
+                if !updatedLargest.contains(where: { $0.id == originalLargest.id }) {
+                    updatedLargest.append(originalLargest)
+                }
+                updatedLargest.sort { $0.sizeBytes > $1.sizeBytes }
+                let cap = max(50, existing.largestFiles.count)
+                if updatedLargest.count > cap {
+                    updatedLargest.removeLast(updatedLargest.count - cap)
+                }
+            }
+
+            let updatedVolume = DiskSpaceScanner.volumeCapacity(for: diskScanTargetURL)
+            diskScanResult = DiskScanResult(
+                root: updatedRoot,
+                largestFiles: updatedLargest,
+                volume: updatedVolume,
+                elapsedSeconds: existing.elapsedSeconds,
+                totalFiles: updatedRoot.fileCount,
+                totalDirectories: existing.totalDirectories,
+                categoryTotals: existing.categoryTotals
+            )
+        }
+
+        lastDiskCompression = nil
+        let msg = record.result.originalTrashed
+            ? "Undid compression: restored \(sourceURL.lastPathComponent) and removed \(archiveURL.lastPathComponent)."
+            : "Undid compression: removed \(archiveURL.lastPathComponent)."
+        DiagnosticLogger.shared.action(category: "DiskCompression", msg)
+        setStatus(msg, isError: false, section: .diskSpace)
     }
 
     func scanReceipts() async {

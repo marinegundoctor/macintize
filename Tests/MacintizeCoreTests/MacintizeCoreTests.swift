@@ -1425,6 +1425,31 @@ struct DiagnosticsAndV31UpdatesTests {
             #expect(!arc.isBrowserInstalled)
         }
     }
+
+    @Test("DiskNode inserting and removing update sizes, counts, and order for instant compression/undo")
+    func diskNodeInsertingAndRemoving() {
+        let bigVideo = DiskNode(name: "clip.mp4", path: "/Users/dev/Downloads/clip.mp4", sizeBytes: 500, fileCount: 1, isDirectory: false, isPackage: false, category: .videoAudio, children: [])
+        let smallDoc = DiskNode(name: "doc.pdf", path: "/Users/dev/Downloads/doc.pdf", sizeBytes: 100, fileCount: 1, isDirectory: false, isPackage: false, category: .documents, children: [])
+        let downloads = DiskNode(name: "Downloads", path: "/Users/dev/Downloads", sizeBytes: 600, fileCount: 2, isDirectory: true, isPackage: false, category: .other, children: [bigVideo, smallDoc])
+        let root = DiskNode(name: "Home", path: "/Users/dev", sizeBytes: 600, fileCount: 2, isDirectory: true, isPackage: false, category: .other, children: [downloads])
+
+        // Compress & trash clip.mp4 -> clip.mp4.zip (200 bytes)
+        let afterPrune = root.removing(paths: ["/Users/dev/Downloads/clip.mp4"])!
+        let archive = DiskNode(name: "clip.mp4.zip", path: "/Users/dev/Downloads/clip.mp4.zip", sizeBytes: 200, fileCount: 1, isDirectory: false, isPackage: false, category: .archives, children: [])
+        let afterInsert = afterPrune.inserting(child: archive, intoDirectoryAt: "/Users/dev/Downloads")
+
+        #expect(afterInsert.sizeBytes == 300)
+        #expect(afterInsert.fileCount == 2)
+        let dlAfter = afterInsert.node(atPath: "/Users/dev/Downloads")!
+        #expect(dlAfter.children.map(\.name) == ["clip.mp4.zip", "doc.pdf"])
+
+        // Undo compression: remove archive, re-insert original clip.mp4
+        let afterUndoPrune = afterInsert.removing(paths: ["/Users/dev/Downloads/clip.mp4.zip"])!
+        let restored = afterUndoPrune.inserting(child: bigVideo, intoDirectoryAt: "/Users/dev/Downloads")
+        #expect(restored.sizeBytes == 600)
+        #expect(restored.fileCount == 2)
+        #expect(restored.node(atPath: "/Users/dev/Downloads")!.children.map(\.name) == ["clip.mp4", "doc.pdf"])
+    }
 }
 
 private extension Data {

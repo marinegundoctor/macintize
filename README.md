@@ -71,8 +71,10 @@ Notarized Developer ID builds with `SMAppService` LaunchDaemon XPC support will 
 | ![Disk Space Treemap](docs/images/disk-treemap.png) | ![Top 50 Files and File Inspector](docs/images/disk-largest-files.png) |
 | **Universal Binary Thinner (Batch Dry-Run)** | **Developer & Build Caches** |
 | ![Universal Thinner](docs/images/universal-thinner.png) | ![Developer Caches](docs/images/developer-caches.png) |
-| **Orphaned Library Files** | **Safe Trash & Undo History** |
-| ![Orphaned Library Files](docs/images/orphaned-files.png) | ![Undo History](docs/images/undo-history.png) |
+| **Orphaned Library Files (Deep Scan)** | **Grooper (Tab Groups & Bookmarks)** |
+| ![Orphaned Library Files](docs/images/orphaned-files.png) | ![Grooper Tab Groups Manager](docs/images/grooper-tab-groups.png) |
+| **Safe Trash & Undo History** | **Launch Services Manager** |
+| ![Undo History](docs/images/undo-history.png) | ![Launch Services](docs/images/launch-services.png) |
 
 ### AI Storage Advisor: On-Device vs. Cloud Comparison
 Same folder (`~/Library/Caches/org.swift.swiftpm`), analyzed with **Apple Intelligence (On-Device, free & 100% local)** versus a cloud model (**DeepInfra · Llama-4-Scout**):
@@ -82,13 +84,13 @@ Same folder (`~/Library/Caches/org.swift.swiftpm`), analyzed with **Apple Intell
 | ![AI Advisor On-Device Apple Intelligence](docs/images/ai-advisor-apple-intelligence.png) | ![AI Advisor Cloud Model](docs/images/ai-advisor-cloud.png) |
 
 <details>
-<summary>More Screenshots (Safety Guardrail, AI Settings, Launch Services, Receipts, CLI & Guided Tour)</summary>
+<summary>More Screenshots (Safety Guardrail, AI Settings, Receipts, CLI & Guided Tour)</summary>
 
 | Shared-Folder Safety Guardrail | AI Advisor Settings |
 | :---: | :---: |
 | ![AI Advisor Shared-Folder Safety Guardrail](docs/images/ai-advisor-safety.png) | ![AI Advisor Settings](docs/images/settings-ai-advisor.png) |
-| **Launch Services Manager** | **Third-Party Installer Receipts** |
-| ![Launch Services](docs/images/launch-services.png) | ![Installer Receipts](docs/images/installer-receipts.png) |
+
+![Third-Party Installer Receipts](docs/images/installer-receipts.png)
 
 ![macintize CLI](docs/images/cli-usage.png)
 

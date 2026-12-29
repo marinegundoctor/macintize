@@ -720,6 +720,7 @@ public struct DiskCompressionResult: Sendable {
     public let archiveBytes: Int64
     public let originalTrashed: Bool
     public let trashFailureMessage: String?
+    public let trashBatch: TrashBatchRecord?
 
     public var bytesSaved: Int64 {
         originalTrashed ? max(0, originalBytes - archiveBytes) : 0
@@ -738,7 +739,8 @@ public struct DiskCompressionResult: Sendable {
         originalBytes: Int64,
         archiveBytes: Int64,
         originalTrashed: Bool,
-        trashFailureMessage: String? = nil
+        trashFailureMessage: String? = nil,
+        trashBatch: TrashBatchRecord? = nil
     ) {
         self.sourceURL = sourceURL
         self.archiveURL = archiveURL
@@ -747,5 +749,6 @@ public struct DiskCompressionResult: Sendable {
         self.archiveBytes = archiveBytes
         self.originalTrashed = originalTrashed
         self.trashFailureMessage = trashFailureMessage
+        self.trashBatch = trashBatch
     }
 }

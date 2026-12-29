@@ -139,6 +139,8 @@ Click **`ⓘ`** on any row for details, or click **`Subfolders`** to inspect ent
   - **Saved Tab Groups (LevelDB):** Reads `Sync Data/LevelDB` safely even while the browser is running; tracks browser launch/quit state in real time, re-checks before every action with a friendly **Quit** prompt if open, and creates a timestamped backup before every edit. Supports bulk group/tab deletion, duplicate group clustering, within-group dedupe, and optional scoped cross-group dedupe (`Keep in Newest / Oldest / Largest Group`), writing proper Chrome Sync tombstones. Hides leftover folders from uninstalled browsers by default (toggleable when present).
   - **Bookmarks:** Browse folders, detect duplicate URLs and empty folders, edit titles/URLs, move bookmarks across folders, and bulk-delete with automatic Chromium MD5 checksum updates.
   - **Backups & Restore:** Restore **Tab Groups Only**, **Bookmarks Only**, or **Both** anytime (a pre-restore safety snapshot is always created first).
+
+![Grooper Saved Tab Groups Manager](images/grooper-tab-groups.png)
 - **Installer Receipts (`⌘9`):** Uses documented `/usr/sbin/pkgutil` to inspect `.pkg` file lists and forget stale receipts.
 - **Homebrew Apps (`⌘3`):** Split-pane inspector for formulae and casks with dependencies, caveats, Unused Deps (`brew autoremove`), detailed Cleanup feedback, Cask Zap uninstall, and an optional daily auto-update LaunchAgent.
 

@@ -844,6 +844,7 @@ public enum DiskCompressionEngine {
         let allocatedArchiveBytes = max(fileSize, AppInventoryScanner.allocatedSize(of: archiveURL))
         var originalTrashed = false
         var trashFailureMessage: String?
+        var trashBatch: TrashBatchRecord?
 
         if settings.postAction == .trashOriginal {
             do {
@@ -863,6 +864,7 @@ public enum DiskCompressionEngine {
                     allowUserContentDescendants: true
                 )
                 originalTrashed = trashResult.movedCount > 0
+                trashBatch = trashResult.batch
                 if !trashResult.failedMessages.isEmpty {
                     trashFailureMessage = trashResult.failedMessages.joined(separator: " ")
                 }
@@ -879,7 +881,8 @@ public enum DiskCompressionEngine {
             originalBytes: originalBytes,
             archiveBytes: allocatedArchiveBytes,
             originalTrashed: originalTrashed,
-            trashFailureMessage: trashFailureMessage
+            trashFailureMessage: trashFailureMessage,
+            trashBatch: trashBatch
         )
     }
 }
