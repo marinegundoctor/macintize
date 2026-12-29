@@ -63,6 +63,11 @@ struct MacintizeApp: App {
                     .keyboardShortcut("9", modifiers: .command)
                 Button("Undo History") { model.selectedSection = .undoHistory }
                     .keyboardShortcut("0", modifiers: .command)
+                if model.showGrooperTab {
+                    Divider()
+                    Button("Grooper (Tab Groups & Bookmarks)") { model.selectedSection = .grooper }
+                        .keyboardShortcut("g", modifiers: [.command, .option])
+                }
                 Divider()
                 Button("Settings") { model.selectedSection = .settings }
             }

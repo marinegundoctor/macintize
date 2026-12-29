@@ -239,6 +239,18 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("Grooper (Browser Tools)") {
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle("Show Grooper tab in sidebar", isOn: Binding(
+                            get: { model.showGrooperTab },
+                            set: { model.setShowGrooperTab($0) }
+                        ))
+                        Text("Bulk-manage Chromium Saved Tab Groups (via Sync LevelDB) and Bookmarks with automatic timestamped backups and one-click restore.")
+                            .font(type.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Sidebar Brand Icon") {
                     Picker("Click Action", selection: Binding(
                         get: { model.sidebarIconAction },

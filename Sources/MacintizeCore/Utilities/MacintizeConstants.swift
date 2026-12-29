@@ -2,7 +2,7 @@ import Foundation
 
 public enum MacintizeConstants {
     public static let appName = "macintize"
-    public static let version = "3.3.0"
+    public static let version = "3.4.0-beta.1"
     public static var isPrereleaseBuild: Bool { version.contains("-") }
     public static let bundleID = "com.margun.macintize"
     public static let finderExtensionBundleID = "com.margun.macintize.finder-extension"

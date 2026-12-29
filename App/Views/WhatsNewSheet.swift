@@ -18,7 +18,7 @@ struct WhatsNewSheet: View {
                         .font(.system(size: round(20 * model.typography.step.scale), weight: .semibold))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Layman-friendly Launch Services & built-in Disk Space compression")
+                    Text("Beta Pre-Release: Introducing Grooper — Browser Tab Groups & Bookmarks Manager")
                         .font(type.subtitle)
                         .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
@@ -31,28 +31,28 @@ struct WhatsNewSheet: View {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 14) {
                     highlightRow(
-                        icon: "bolt.circle.fill",
+                        icon: "square.stack.3d.up.fill",
                         color: .blue,
-                        title: "Layman-Friendly Background Services (Launch Services)",
-                        description: "Redesigned as a split-pane inspector with real app icons, friendly app & vendor names, plain-English role summaries and scope badges (My Account / All Users / System-Wide), Pause & Resume for your own agents, safer Remove confirmations, and collapsible Technical Details."
+                        title: "Grooper: Saved Tab Groups (LevelDB) Manager (Beta)",
+                        description: "Bulk-inspect, search, filter, and delete Chromium Saved Tab Groups directly from Sync Data/LevelDB across Chrome, Brave, Edge, Arc, Comet, Vivaldi, and Chromium—writing proper Chrome Sync tombstones so deletions propagate cleanly."
+                    )
+                    highlightRow(
+                        icon: "doc.on.doc.fill",
+                        color: .purple,
+                        title: "Duplicate Groups, Intra-Group & Scoped Cross-Group Dedupe",
+                        description: "Spot duplicate groups, duplicate tabs within the same group, and tabs shared across groups. Run batch deduplication on either Selected Groups or All Groups, choosing your keep strategy (Newest, Oldest, or Largest Group)."
+                    )
+                    highlightRow(
+                        icon: "bookmark.fill",
+                        color: .orange,
+                        title: "Enhanced Bookmarks Manager",
+                        description: "Browse folders, filter duplicate URLs and empty folders, edit titles/URLs, move bookmarks between folders, and bulk-delete—automatically recomputing Chromium's Bookmarks MD5 checksum."
                     )
                     highlightRow(
                         icon: "archivebox.fill",
                         color: .teal,
-                        title: "Built-In Disk Space Compression",
-                        description: "Right-click any file or folder in Disk Space (or Top 50 Inspector) to compress using Apple's built-in tools—ZIP (ditto or custom level 1–9), Apple Archive (LZFSE / LZMA / LZ4), or Tar (XZ / Gzip). Keep the original or safely move it to Trash after archive verification, with Undo History & Summary savings tracking."
-                    )
-                    highlightRow(
-                        icon: "gearshape.fill",
-                        color: .orange,
-                        title: "Remember My Compression Defaults",
-                        description: "Check \"Always use these settings\" in the compression dialog (or configure defaults anytime in Settings → General → File Compression) to skip the options popup on repeat archiving."
-                    )
-                    highlightRow(
-                        icon: "sparkles",
-                        color: .purple,
-                        title: "Recent v3.2 Highlights Included",
-                        description: "Split-pane Homebrew Apps inspector & Cask Zap, automatic 1-line app descriptions, improved iOS WrappedBundle orphan detection, local Apple Intelligence AI Advisor on by default, and shared-folder safety guardrails."
+                        title: "Automatic Backups, 1-Click Restore & Sidebar Toggle",
+                        description: "Grooper requires the target browser to be closed before writing (with a polite Quit button), always saves a timestamped snapshot first, lets you restore Tab Groups, Bookmarks, or Both anytime, and can be toggled off in Settings → General."
                     )
                 }
                 .padding(.vertical, 2)

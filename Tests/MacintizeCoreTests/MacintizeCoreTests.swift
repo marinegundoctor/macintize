@@ -1153,6 +1153,208 @@ struct DiagnosticsAndV31UpdatesTests {
         #expect(!fm.fileExists(atPath: singleFile.path))
         #expect(fm.fileExists(atPath: fakeLedger.path))
     }
+
+    @Test("Grooper LevelDB WAL round-trip, tombstone generation, backup, and restore")
+    func grooperLevelDBRoundTripAndTombstone() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-grooper-ldb-\(UUID().uuidString)", isDirectory: true)
+        let profileURL = root.appendingPathComponent("Default", isDirectory: true)
+        let ldbURL = profileURL.appendingPathComponent("Sync Data/LevelDB", isDirectory: true)
+        let backupRoot = root.appendingPathComponent("backups", isDirectory: true)
+        try fm.createDirectory(at: ldbURL, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        // Write minimal CURRENT + MANIFEST-000001 pointing to log 2
+        try Data("MANIFEST-000001\n".utf8).write(to: ldbURL.appendingPathComponent("CURRENT"))
+        var editBytes = Data([0x02, 0x02, 0x03, 0x03, 0x04, 0x00]) // log_number=2, next_file=3, last_seq=0
+        let manifestCRC = LevelDBCRC32C.mask(LevelDBCRC32C.checksum(typeByte: 1, payload: editBytes))
+        var manifestFile = Data()
+        manifestFile.appendLE(manifestCRC)
+        manifestFile.append(UInt8(editBytes.count & 0xFF))
+        manifestFile.append(UInt8((editBytes.count >> 8) & 0xFF))
+        manifestFile.append(1)
+        manifestFile.append(editBytes)
+        editBytes = Data()
+        try manifestFile.write(to: ldbURL.appendingPathComponent("MANIFEST-000001"))
+
+        let g1 = "11111111-1111-1111-1111-111111111111"
+        let t1 = "22222222-2222-2222-2222-222222222222"
+        let t2 = "33333333-3333-3333-3333-333333333333"
+        let unknownMarker = Data("keep-me-unknown".utf8)
+
+        let ops: [ChromiumLevelDB.WriteOp] = [
+            .put(key: Data("saved_tab_group-dt-\(g1)".utf8), value: ProtobufWire.encodeSavedTabGroup(guid: g1, title: "Work", color: .blue, position: 0)),
+            .put(key: Data("saved_tab_group-md-\(g1)".utf8), value: ProtobufWire.encodeEntityMetadata(clientTagHash: "hash-g1", serverID: "srv-g1", sequenceNumber: 4, ackedSequenceNumber: 4, specificsHash: "oldhash", unknownFieldNumber: 99, unknownFieldBytes: unknownMarker)),
+            .put(key: Data("saved_tab_group-dt-\(t1)".utf8), value: ProtobufWire.encodeSavedTab(guid: t1, groupGuid: g1, url: "https://example.com/a", title: "Alpha", position: 0)),
+            .put(key: Data("saved_tab_group-md-\(t1)".utf8), value: ProtobufWire.encodeEntityMetadata(clientTagHash: "hash-t1", serverID: "srv-t1", sequenceNumber: 7, ackedSequenceNumber: 9)),
+            .put(key: Data("saved_tab_group-dt-\(t2)".utf8), value: ProtobufWire.encodeSavedTab(guid: t2, groupGuid: g1, url: "https://example.com/b", title: "Beta", position: 1))
+        ]
+        try ChromiumLevelDB.applyWriteBatch(at: ldbURL, operations: ops)
+
+        let profile = GrooperBrowserProfile(
+            browser: .custom,
+            directoryName: "Default",
+            displayName: "Test Profile",
+            profileURL: profileURL,
+            levelDBURL: ldbURL,
+            bookmarksURL: profileURL.appendingPathComponent("Bookmarks"),
+            hasLevelDB: true,
+            hasBookmarks: false
+        )
+
+        let loaded = try GrooperEngine.loadSavedTabGroups(for: profile)
+        #expect(loaded.count == 1)
+        #expect(loaded[0].title == "Work")
+        #expect(loaded[0].color == .blue)
+        #expect(loaded[0].tabs.count == 2)
+        #expect(loaded[0].hasSyncMetadata)
+
+        // Delete the group — should auto-backup, remove -dt-, and write tombstone -md- preserving unknown field 99
+        let outcome = try GrooperEngine.deleteTabGroupsAndTabs(
+            profile: profile,
+            groupIDs: [g1],
+            tabIDs: [],
+            backupRoot: backupRoot
+        )
+        #expect(outcome.deletedGroups == 1)
+        #expect(outcome.deletedTabs == 2)
+
+        let afterDelete = try GrooperEngine.loadSavedTabGroups(for: profile)
+        #expect(afterDelete.isEmpty)
+
+        let snap = try ChromiumLevelDB.readSnapshot(at: ldbURL)
+        #expect(snap.entries[Data("saved_tab_group-dt-\(g1)".utf8)] == nil)
+        let mdBytes = try #require(snap.entries[Data("saved_tab_group-md-\(g1)".utf8)])
+        let mdFields = try ProtobufWire.parse(mdBytes)
+        #expect(ProtobufWire.firstVarint(in: mdFields, field: 3) == 1) // is_deleted = true
+        #expect(ProtobufWire.firstVarint(in: mdFields, field: 4) == 5) // seq incremented 4 -> 5
+        #expect(ProtobufWire.firstBytes(in: mdFields, field: 9) == nil) // specifics_hash cleared
+        #expect(ProtobufWire.firstBytes(in: mdFields, field: 99) == unknownMarker) // unknown field preserved
+
+        // Verify acked > seq increments from max(seq, acked)
+        let t1MD = try #require(snap.entries[Data("saved_tab_group-md-\(t1)".utf8)])
+        let t1Fields = try ProtobufWire.parse(t1MD)
+        #expect(ProtobufWire.firstVarint(in: t1Fields, field: 4) == 10) // max(7, 9) + 1
+
+        // Restore backup and verify group & tabs return!
+        _ = try GrooperEngine.restoreBackup(outcome.backup, scope: .tabGroupsOnly, backupRoot: backupRoot)
+        let restored = try GrooperEngine.loadSavedTabGroups(for: profile)
+        #expect(restored.count == 1)
+        #expect(restored[0].tabs.count == 2)
+    }
+
+    @Test("Grooper duplicate analysis supports duplicate groups, intra-group, and scoped cross-group strategies")
+    func grooperDuplicateAnalysisAndStrategies() {
+        let older = Date(timeIntervalSince1970: 1_700_000_000)
+        let newer = Date(timeIntervalSince1970: 1_700_010_000)
+
+        let g1 = SavedTabGroupItem(
+            guid: "g1", title: "Research", color: .blue, position: 0, pinnedPosition: nil, createdAt: older, updatedAt: older, hasSyncMetadata: true,
+            tabs: [
+                SavedTabItem(guid: "t1", groupGuid: "g1", title: "Docs", url: "https://Example.com/docs/", position: 0, createdAt: older, updatedAt: older, hasSyncMetadata: true),
+                SavedTabItem(guid: "t2", groupGuid: "g1", title: "Docs Dup", url: "https://example.com/docs#top", position: 1, createdAt: older, updatedAt: older, hasSyncMetadata: true),
+                SavedTabItem(guid: "t3", groupGuid: "g1", title: "Only G1", url: "https://example.com/g1", position: 2, createdAt: older, updatedAt: older, hasSyncMetadata: true)
+            ]
+        )
+        let g2 = SavedTabGroupItem(
+            guid: "g2", title: "research", color: .green, position: 1, pinnedPosition: nil, createdAt: newer, updatedAt: newer, hasSyncMetadata: true,
+            tabs: [
+                SavedTabItem(guid: "t4", groupGuid: "g2", title: "Docs G2", url: "https://example.com/docs", position: 0, createdAt: newer, updatedAt: newer, hasSyncMetadata: true)
+            ]
+        )
+        let g3 = SavedTabGroupItem(
+            guid: "g3", title: "Empty", color: .grey, position: 2, pinnedPosition: nil, createdAt: newer, updatedAt: newer, hasSyncMetadata: false, tabs: []
+        )
+
+        let analysis = GrooperEngine.analyzeDuplicates(groups: [g1, g2, g3], mode: .normalized)
+        #expect(analysis.duplicateGroupIDs == ["g1", "g2"])
+        #expect(analysis.redundantDuplicateGroupIDs == ["g2"]) // g1 has more tabs
+        #expect(analysis.intraGroupDuplicateTabIDs == ["t2"])
+        #expect(analysis.emptyGroupIDs == ["g3"])
+        #expect(analysis.groupsWithCrossGroupDupes == ["g1", "g2"])
+
+        // Newest group keeps t4 in g2 (deletes both t1 and t2 copies in g1)
+        let newestDrops = GrooperEngine.computeCrossGroupTabsToDelete(groups: [g1, g2, g3], scopedGroupIDs: nil, mode: .normalized, keepStrategy: .newestGroup)
+        #expect(newestDrops == ["t1", "t2"])
+
+        // Oldest / Largest keeps t1 (deletes t4 in g2)
+        let oldestDrops = GrooperEngine.computeCrossGroupTabsToDelete(groups: [g1, g2, g3], scopedGroupIDs: nil, mode: .normalized, keepStrategy: .oldestGroup)
+        #expect(oldestDrops == ["t4"])
+        let largestDrops = GrooperEngine.computeCrossGroupTabsToDelete(groups: [g1, g2, g3], scopedGroupIDs: nil, mode: .normalized, keepStrategy: .largestGroup)
+        #expect(largestDrops == ["t4"])
+    }
+
+    @Test("Grooper Bookmarks parser, checksum, edit, move, duplicate detection, and delete")
+    func grooperBookmarksCRUDAndChecksum() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-grooper-bm-\(UUID().uuidString)", isDirectory: true)
+        let profileURL = root.appendingPathComponent("Default", isDirectory: true)
+        let bmURL = profileURL.appendingPathComponent("Bookmarks")
+        let backupRoot = root.appendingPathComponent("backups", isDirectory: true)
+        try fm.createDirectory(at: profileURL, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let roots: [String: Any] = [
+            "bookmark_bar": [
+                "id": "1", "guid": "r1", "name": "Bookmarks bar", "type": "folder",
+                "children": [
+                    ["id": "10", "guid": "b10", "name": "Apple", "type": "url", "url": "https://apple.com/", "date_added": "13350000000000000"],
+                    ["id": "11", "guid": "b11", "name": "Apple Duplicate", "type": "url", "url": "https://apple.com", "date_added": "13360000000000000"],
+                    ["id": "20", "guid": "f20", "name": "Empty Folder", "type": "folder", "children": []]
+                ]
+            ],
+            "other": ["id": "2", "guid": "r2", "name": "Other bookmarks", "type": "folder", "children": []],
+            "synced": ["id": "3", "guid": "r3", "name": "Mobile bookmarks", "type": "folder", "children": []]
+        ]
+        let checksum = GrooperEngine.computeBookmarksChecksum(roots: roots)
+        #expect(checksum.count == 32)
+        let initial: [String: Any] = ["checksum": checksum, "roots": roots, "version": 1]
+        let initialData = try JSONSerialization.data(withJSONObject: initial, options: [.prettyPrinted])
+        try initialData.write(to: bmURL)
+
+        let profile = GrooperBrowserProfile(
+            browser: .custom,
+            directoryName: "Default",
+            displayName: "BM Test",
+            profileURL: profileURL,
+            levelDBURL: profileURL.appendingPathComponent("Sync Data/LevelDB"),
+            bookmarksURL: bmURL,
+            hasLevelDB: false,
+            hasBookmarks: true
+        )
+
+        let snap1 = try GrooperEngine.loadBookmarks(for: profile, urlMatchMode: .normalized)
+        #expect(snap1.items.count == 2)
+        #expect(snap1.duplicateBookmarkIDs == ["10", "11"])
+        #expect(snap1.redundantDuplicateBookmarkIDs == ["11"])
+        #expect(snap1.emptyFolderIDs == ["20"])
+
+        _ = try GrooperEngine.updateBookmark(profile: profile, bookmarkID: "10", newName: "Apple Inc.", newURL: "https://www.apple.com", backupRoot: backupRoot)
+        _ = try GrooperEngine.moveBookmarks(profile: profile, bookmarkIDs: ["10"], destinationFolderID: "2", backupRoot: backupRoot)
+        let delOutcome = try GrooperEngine.deleteBookmarks(profile: profile, idsToDelete: ["11", "20"], backupRoot: backupRoot)
+        #expect(delOutcome.deletedCount == 2)
+
+        let snap2 = try GrooperEngine.loadBookmarks(for: profile, urlMatchMode: .normalized)
+        #expect(snap2.items.count == 1)
+        #expect(snap2.items[0].name == "Apple Inc.")
+        #expect(snap2.items[0].rootKey == "other")
+        #expect(snap2.emptyFolderIDs.isEmpty)
+
+        // Checksum stays valid after mutations
+        let savedDict = try JSONSerialization.jsonObject(with: Data(contentsOf: bmURL)) as? [String: Any]
+        let savedRoots = try #require(savedDict?["roots"] as? [String: Any])
+        #expect((savedDict?["checksum"] as? String) == GrooperEngine.computeBookmarksChecksum(roots: savedRoots))
+    }
+
+    @Test("Grooper discoverProfiles runs cleanly on host macOS")
+    func grooperDiscoverProfilesLive() {
+        let profiles = GrooperEngine.discoverProfiles()
+        // Never assert personal profile counts; just verify non-crashing discovery and valid paths.
+        for prof in profiles {
+            #expect(prof.hasLevelDB || prof.hasBookmarks)
+            #expect(!prof.browser.displayName.isEmpty)
+        }
+    }
 }
 
 private extension Data {

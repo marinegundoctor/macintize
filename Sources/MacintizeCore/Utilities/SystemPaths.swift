@@ -22,6 +22,10 @@ public enum SystemPaths {
         appSupportDirectory.appendingPathComponent("savings-history.json")
     }()
 
+    public static let grooperBackupsDirectory: URL = {
+        appSupportDirectory.appendingPathComponent("grooper-backups", isDirectory: true)
+    }()
+
     public static let userTrashDirectory: URL = {
         homeDirectory.appendingPathComponent(".Trash", isDirectory: true)
     }()

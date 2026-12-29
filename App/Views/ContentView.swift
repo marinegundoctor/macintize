@@ -13,7 +13,7 @@ struct ContentView: View {
 
     var body: some View {
         NavigationSplitView {
-            List(SidebarSection.allCases, selection: $model.selectedSection) { section in
+            List(model.visibleSidebarSections, selection: $model.selectedSection) { section in
                 Label(section.rawValue, systemImage: section.systemImage)
                     .font(type.sidebarItem)
                     .padding(.vertical, 2)
@@ -226,6 +226,8 @@ struct ContentView: View {
                         ReceiptsView(model: model)
                     case .homebrew:
                         HomebrewView(model: model)
+                    case .grooper:
+                        GrooperView(model: model)
                     case .undoHistory:
                         UndoHistoryView(model: model)
                     case .statistics:

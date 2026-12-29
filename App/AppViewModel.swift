@@ -15,6 +15,7 @@ enum SidebarSection: String, CaseIterable, Identifiable {
     case devCaches = "Developer Caches"
     case launchServices = "Launch Services"
     case receipts = "Installer Receipts"
+    case grooper = "Grooper"
     case undoHistory = "Undo History"
     case settings = "Settings"
 
@@ -31,10 +32,40 @@ enum SidebarSection: String, CaseIterable, Identifiable {
         case .launchServices: return "bolt.circle"
         case .receipts: return "shippingbox"
         case .homebrew: return "mug"
+        case .grooper: return "square.stack.3d.up.fill"
         case .undoHistory: return "arrow.uturn.backward.circle"
         case .settings: return "gearshape"
         }
     }
+}
+
+enum GrooperSubTab: String, CaseIterable, Identifiable {
+    case tabGroups = "Saved Tab Groups"
+    case bookmarks = "Bookmarks"
+    case backups = "Backups"
+
+    var id: String { rawValue }
+}
+
+enum GrooperTabGroupFilter: String, CaseIterable, Identifiable {
+    case all = "All Groups"
+    case duplicateGroups = "Duplicate Groups"
+    case intraGroupDupes = "Dupes Within Group"
+    case crossGroupDupes = "Dupes Across Groups"
+    case emptyGroups = "Empty Groups"
+
+    var id: String { rawValue }
+}
+
+enum GrooperBookmarkFilter: String, CaseIterable, Identifiable {
+    case all = "All Bookmarks"
+    case bookmarkBar = "Bookmarks Bar"
+    case other = "Other Bookmarks"
+    case synced = "Mobile / Synced"
+    case duplicates = "Duplicate URLs"
+    case emptyFolders = "Empty Folders"
+
+    var id: String { rawValue }
 }
 
 enum DiskVisualizerMode: String, CaseIterable, Identifiable {
@@ -263,6 +294,7 @@ final class AppViewModel {
     @ObservationIgnored private let aiAdvisorAutoFallbackKey = "macintize.aiAdvisorAutoFallback"
     @ObservationIgnored private let textSizeStepKey = "macintize.textSizeStep"
     @ObservationIgnored private let diskCompressionSettingsKey = "macintize.diskCompressionSettings"
+    @ObservationIgnored private let showGrooperTabKey = "macintize.showGrooperTab"
 
     var selectedSection: SidebarSection = .statistics
     var selectedSettingsTab: SettingsTab = .general
@@ -456,6 +488,38 @@ final class AppViewModel {
     var doctorReport: DoctorReport?
     var sentinelEnabled = false
     var finderExtensionEnabled = false
+
+    // Grooper (Chromium Tab Groups & Bookmarks)
+    var showGrooperTab: Bool = {
+        if UserDefaults.standard.object(forKey: "macintize.showGrooperTab") == nil { return true }
+        return UserDefaults.standard.bool(forKey: "macintize.showGrooperTab")
+    }()
+    var grooperSubTab: GrooperSubTab = .tabGroups
+    var grooperProfiles: [GrooperBrowserProfile] = []
+    var customGrooperProfiles: [GrooperBrowserProfile] = []
+    var selectedGrooperProfileID: String?
+    var isLoadingGrooper = false
+    var isMutatingGrooper = false
+    var grooperTabGroups: [SavedTabGroupItem] = []
+    var grooperDuplicateAnalysis: GrooperDuplicateAnalysis = .empty
+    var grooperURLMatchMode: GrooperURLMatchMode = .normalized
+    var grooperCrossGroupKeepStrategy: GrooperCrossGroupKeepStrategy = .newestGroup
+    var grooperTabGroupFilter: GrooperTabGroupFilter = .all
+    var grooperTabGroupSearchText = ""
+    var selectedGrooperGroupIDs: Set<String> = []
+    var inspectedGrooperGroupID: String?
+    var selectedGrooperTabIDs: Set<String> = []
+    var grooperBookmarksSnapshot: GrooperBookmarkSnapshot = .empty
+    var grooperBookmarkFilter: GrooperBookmarkFilter = .all
+    var grooperBookmarkFolderFilterID: String?
+    var grooperBookmarkSearchText = ""
+    var selectedGrooperBookmarkIDs: Set<String> = []
+    var grooperBackups: [GrooperBackupRecord] = []
+    var showAllGrooperBackups = false
+
+    var visibleSidebarSections: [SidebarSection] {
+        showGrooperTab ? SidebarSection.allCases : SidebarSection.allCases.filter { $0 != .grooper }
+    }
 
     var diskFocusNode: DiskNode? {
         guard let root = diskScanResult?.root else { return nil }
@@ -2405,5 +2469,412 @@ final class AppViewModel {
             setStatus(error.localizedDescription, isError: true)
         }
         await refreshDoctor()
+    }
+
+    // MARK: - Grooper (Chromium Tab Groups & Bookmarks)
+
+    func setShowGrooperTab(_ enabled: Bool) {
+        showGrooperTab = enabled
+        UserDefaults.standard.set(enabled, forKey: showGrooperTabKey)
+        if !enabled && selectedSection == .grooper {
+            selectedSection = .statistics
+        }
+    }
+
+    var selectedGrooperProfile: GrooperBrowserProfile? {
+        if let id = selectedGrooperProfileID, let match = grooperProfiles.first(where: { $0.id == id }) {
+            return match
+        }
+        return grooperProfiles.first
+    }
+
+    var filteredGrooperTabGroups: [SavedTabGroupItem] {
+        var list = grooperTabGroups
+        switch grooperTabGroupFilter {
+        case .all:
+            break
+        case .duplicateGroups:
+            list = list.filter { grooperDuplicateAnalysis.duplicateGroupIDs.contains($0.guid) }
+        case .intraGroupDupes:
+            list = list.filter { grooperDuplicateAnalysis.groupsWithIntraGroupDupes.contains($0.guid) }
+        case .crossGroupDupes:
+            list = list.filter { grooperDuplicateAnalysis.groupsWithCrossGroupDupes.contains($0.guid) }
+        case .emptyGroups:
+            list = list.filter { grooperDuplicateAnalysis.emptyGroupIDs.contains($0.guid) }
+        }
+        let q = grooperTabGroupSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            list = list.filter { group in
+                group.displayTitle.lowercased().contains(q)
+                    || group.tabs.contains { $0.title.lowercased().contains(q) || $0.url.lowercased().contains(q) }
+            }
+        }
+        return list
+    }
+
+    var inspectedGrooperGroup: SavedTabGroupItem? {
+        let visible = filteredGrooperTabGroups
+        if let id = inspectedGrooperGroupID, let match = grooperTabGroups.first(where: { $0.guid == id }) {
+            return match
+        }
+        return visible.first ?? grooperTabGroups.first
+    }
+
+    var filteredGrooperBookmarks: [GrooperBookmarkItem] {
+        var list = grooperBookmarksSnapshot.items
+        if let folderID = grooperBookmarkFolderFilterID {
+            list = list.filter { $0.parentID == folderID }
+        } else {
+            switch grooperBookmarkFilter {
+            case .all:
+                break
+            case .bookmarkBar:
+                list = list.filter { $0.rootKey == "bookmark_bar" }
+            case .other:
+                list = list.filter { $0.rootKey == "other" }
+            case .synced:
+                list = list.filter { $0.rootKey == "synced" }
+            case .duplicates:
+                list = list.filter { grooperBookmarksSnapshot.duplicateBookmarkIDs.contains($0.id) }
+            case .emptyFolders:
+                list = grooperBookmarksSnapshot.folders.filter(\.isEmptyFolder)
+            }
+        }
+        let q = grooperBookmarkSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            list = list.filter {
+                $0.displayName.lowercased().contains(q)
+                    || ($0.url?.lowercased().contains(q) ?? false)
+                    || $0.folderPath.lowercased().contains(q)
+            }
+        }
+        return list
+    }
+
+    func refreshGrooperProfiles() async {
+        let discovered = GrooperEngine.discoverProfiles()
+        var merged = discovered
+        for custom in customGrooperProfiles where !merged.contains(where: { $0.id == custom.id }) {
+            merged.append(custom)
+        }
+        grooperProfiles = merged
+        if let currentID = selectedGrooperProfileID, merged.contains(where: { $0.id == currentID }) {
+            // Keep existing selection
+        } else {
+            selectedGrooperProfileID = merged.first(where: { $0.hasLevelDB })?.id ?? merged.first?.id
+        }
+        await loadSelectedGrooperProfileData()
+    }
+
+    func selectGrooperProfile(_ profile: GrooperBrowserProfile) async {
+        selectedGrooperProfileID = profile.id
+        selectedGrooperGroupIDs.removeAll()
+        selectedGrooperTabIDs.removeAll()
+        selectedGrooperBookmarkIDs.removeAll()
+        inspectedGrooperGroupID = nil
+        grooperBookmarkFolderFilterID = nil
+        await loadSelectedGrooperProfileData()
+    }
+
+    func addCustomGrooperProfile(url: URL) async {
+        guard let profile = GrooperEngine.makeCustomProfile(at: url) else {
+            setStatus("Selected folder does not contain Sync Data/LevelDB or a Bookmarks file.", isError: true, section: .grooper)
+            return
+        }
+        if !customGrooperProfiles.contains(where: { $0.id == profile.id }) {
+            customGrooperProfiles.append(profile)
+        }
+        selectedGrooperProfileID = profile.id
+        await refreshGrooperProfiles()
+    }
+
+    func loadSelectedGrooperProfileData() async {
+        guard let profile = selectedGrooperProfile else {
+            grooperTabGroups = []
+            grooperDuplicateAnalysis = .empty
+            grooperBookmarksSnapshot = .empty
+            grooperBackups = GrooperEngine.listBackups(for: nil)
+            return
+        }
+
+        isLoadingGrooper = true
+        defer { isLoadingGrooper = false }
+
+        // Refresh live running status for this browser.
+        let running = GrooperEngine.isBrowserRunning(profile.browser)
+        if let idx = grooperProfiles.firstIndex(where: { $0.id == profile.id }) {
+            grooperProfiles[idx].isBrowserRunning = running
+        }
+
+        let matchMode = grooperURLMatchMode
+        let showAll = showAllGrooperBackups
+
+        let loaded = await Task.detached(priority: .userInitiated) { () -> (groups: [SavedTabGroupItem], dupes: GrooperDuplicateAnalysis, bookmarks: GrooperBookmarkSnapshot, backups: [GrooperBackupRecord], errorMessage: String?) in
+            var errMessages: [String] = []
+            var groups: [SavedTabGroupItem] = []
+            if profile.hasLevelDB {
+                do {
+                    groups = try GrooperEngine.loadSavedTabGroups(for: profile)
+                } catch {
+                    errMessages.append(error.localizedDescription)
+                }
+            }
+            let dupes = GrooperEngine.analyzeDuplicates(groups: groups, mode: matchMode)
+
+            var bookmarks: GrooperBookmarkSnapshot = .empty
+            if profile.hasBookmarks {
+                do {
+                    bookmarks = try GrooperEngine.loadBookmarks(for: profile, urlMatchMode: matchMode)
+                } catch {
+                    errMessages.append(error.localizedDescription)
+                }
+            }
+
+            let backups = GrooperEngine.listBackups(for: showAll ? nil : profile)
+            return (groups, dupes, bookmarks, backups, errMessages.isEmpty ? nil : errMessages.joined(separator: " | "))
+        }.value
+
+        grooperTabGroups = loaded.groups
+        grooperDuplicateAnalysis = loaded.dupes
+        grooperBookmarksSnapshot = loaded.bookmarks
+        grooperBackups = loaded.backups
+
+        let validGroupIDs = Set(loaded.groups.map(\.guid))
+        selectedGrooperGroupIDs.formIntersection(validGroupIDs)
+        if let inspected = inspectedGrooperGroupID, !validGroupIDs.contains(inspected) {
+            inspectedGrooperGroupID = loaded.groups.first?.guid
+        } else if inspectedGrooperGroupID == nil {
+            inspectedGrooperGroupID = loaded.groups.first?.guid
+        }
+        let validTabIDs = Set(loaded.groups.flatMap { $0.tabs.map(\.guid) })
+        selectedGrooperTabIDs.formIntersection(validTabIDs)
+
+        let validBookmarkIDs = Set(loaded.bookmarks.items.map(\.id) + loaded.bookmarks.emptyFolderIDs)
+        selectedGrooperBookmarkIDs.formIntersection(validBookmarkIDs)
+
+        if let err = loaded.errorMessage {
+            setStatus(err, isError: true, section: .grooper)
+        }
+    }
+
+    func recomputeGrooperDuplicates() {
+        grooperDuplicateAnalysis = GrooperEngine.analyzeDuplicates(groups: grooperTabGroups, mode: grooperURLMatchMode)
+        if let profile = selectedGrooperProfile, profile.hasBookmarks,
+           let snap = try? GrooperEngine.loadBookmarks(for: profile, urlMatchMode: grooperURLMatchMode) {
+            grooperBookmarksSnapshot = snap
+        }
+    }
+
+    func quitSelectedGrooperBrowser() async {
+        guard let profile = selectedGrooperProfile else { return }
+        let stopped = await GrooperEngine.quitBrowser(profile.browser)
+        if stopped {
+            setStatus("\(profile.browser.displayName) closed cleanly. Ready to edit.", section: .grooper)
+        } else {
+            setStatus("Please finish closing \(profile.browser.displayName) manually before editing.", isError: true, section: .grooper)
+        }
+        await loadSelectedGrooperProfileData()
+    }
+
+    func createManualGrooperBackup() async {
+        guard let profile = selectedGrooperProfile, !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let record = try GrooperEngine.createBackup(for: profile, reason: "manual")
+            DiagnosticLogger.shared.action(category: "Grooper", "Created manual backup for \(profile.browser.displayName) (\(record.groupCount) groups, \(record.tabCount) tabs, \(record.bookmarkCount) bookmarks).")
+            setStatus("Saved backup for \(profile.fullLabel) (\(Formatting.byteString(record.sizeBytes))).", section: .grooper)
+            grooperBackups = GrooperEngine.listBackups(for: showAllGrooperBackups ? nil : profile)
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func deleteSelectedGrooperGroups() async {
+        guard let profile = selectedGrooperProfile, !selectedGrooperGroupIDs.isEmpty, !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let outcome = try GrooperEngine.deleteTabGroupsAndTabs(
+                profile: profile,
+                groupIDs: selectedGrooperGroupIDs,
+                tabIDs: []
+            )
+            selectedGrooperGroupIDs.removeAll()
+            selectedGrooperTabIDs.removeAll()
+            DiagnosticLogger.shared.action(category: "Grooper", "Deleted \(outcome.deletedGroups) tab group(s) and \(outcome.deletedTabs) tab(s) from \(profile.browser.displayName).")
+            setStatus("Deleted \(outcome.deletedGroups) group(s) (\(outcome.deletedTabs) tab(s)). Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func deleteSelectedGrooperTabs() async {
+        guard let profile = selectedGrooperProfile, !selectedGrooperTabIDs.isEmpty, !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let outcome = try GrooperEngine.deleteTabGroupsAndTabs(
+                profile: profile,
+                groupIDs: [],
+                tabIDs: selectedGrooperTabIDs
+            )
+            selectedGrooperTabIDs.removeAll()
+            DiagnosticLogger.shared.action(category: "Grooper", "Deleted \(outcome.deletedTabs) tab(s) from \(profile.browser.displayName).")
+            setStatus("Deleted \(outcome.deletedTabs) tab(s). Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func intraGroupDuplicateTabIDs(scopedToSelectedGroups: Bool) -> Set<String> {
+        let validGroupIDs: Set<String>
+        if scopedToSelectedGroups {
+            validGroupIDs = selectedGrooperGroupIDs
+        } else {
+            validGroupIDs = Set(grooperTabGroups.map(\.guid))
+        }
+        var result = Set<String>()
+        for group in grooperTabGroups where validGroupIDs.contains(group.guid) {
+            for tab in group.tabs where grooperDuplicateAnalysis.intraGroupDuplicateTabIDs.contains(tab.guid) {
+                result.insert(tab.guid)
+            }
+        }
+        return result
+    }
+
+    func crossGroupDuplicateTabIDs(scopedToSelectedGroups: Bool) -> Set<String> {
+        GrooperEngine.computeCrossGroupTabsToDelete(
+            groups: grooperTabGroups,
+            scopedGroupIDs: scopedToSelectedGroups ? selectedGrooperGroupIDs : nil,
+            mode: grooperURLMatchMode,
+            keepStrategy: grooperCrossGroupKeepStrategy
+        )
+    }
+
+    func deduplicateIntraGroupTabs(scopedToSelectedGroups: Bool) async {
+        guard let profile = selectedGrooperProfile, !isMutatingGrooper else { return }
+        let tabIDs = intraGroupDuplicateTabIDs(scopedToSelectedGroups: scopedToSelectedGroups)
+        guard !tabIDs.isEmpty else {
+            setStatus("No duplicate tabs found within those groups.", section: .grooper)
+            return
+        }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let outcome = try GrooperEngine.deleteTabGroupsAndTabs(profile: profile, groupIDs: [], tabIDs: tabIDs)
+            DiagnosticLogger.shared.action(category: "Grooper", "Removed \(outcome.deletedTabs) intra-group duplicate tab(s) from \(profile.browser.displayName).")
+            setStatus("Removed \(outcome.deletedTabs) duplicate tab(s) within groups. Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func deduplicateCrossGroupTabs(scopedToSelectedGroups: Bool) async {
+        guard let profile = selectedGrooperProfile, !isMutatingGrooper else { return }
+        let tabIDs = crossGroupDuplicateTabIDs(scopedToSelectedGroups: scopedToSelectedGroups)
+        guard !tabIDs.isEmpty else {
+            setStatus("No duplicate tabs found across those groups.", section: .grooper)
+            return
+        }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let outcome = try GrooperEngine.deleteTabGroupsAndTabs(profile: profile, groupIDs: [], tabIDs: tabIDs)
+            DiagnosticLogger.shared.action(category: "Grooper", "Removed \(outcome.deletedTabs) cross-group duplicate tab(s) from \(profile.browser.displayName).")
+            setStatus("Removed \(outcome.deletedTabs) duplicate tab(s) across groups (\(grooperCrossGroupKeepStrategy.rawValue)). Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func deleteSelectedGrooperBookmarks() async {
+        guard let profile = selectedGrooperProfile, !selectedGrooperBookmarkIDs.isEmpty, !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let outcome = try GrooperEngine.deleteBookmarks(profile: profile, idsToDelete: selectedGrooperBookmarkIDs)
+            selectedGrooperBookmarkIDs.removeAll()
+            DiagnosticLogger.shared.action(category: "Grooper", "Deleted \(outcome.deletedCount) bookmark item(s) from \(profile.browser.displayName).")
+            setStatus("Deleted \(outcome.deletedCount) bookmark item(s). Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func removeEmptyGrooperBookmarkFolders() async {
+        guard let profile = selectedGrooperProfile, !grooperBookmarksSnapshot.emptyFolderIDs.isEmpty, !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let outcome = try GrooperEngine.deleteBookmarks(profile: profile, idsToDelete: grooperBookmarksSnapshot.emptyFolderIDs)
+            DiagnosticLogger.shared.action(category: "Grooper", "Removed \(outcome.deletedCount) empty bookmark folder(s) from \(profile.browser.displayName).")
+            setStatus("Removed \(outcome.deletedCount) empty bookmark folder(s). Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func editGrooperBookmark(id: String, name: String, url: String?) async {
+        guard let profile = selectedGrooperProfile, !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            _ = try GrooperEngine.updateBookmark(profile: profile, bookmarkID: id, newName: name, newURL: url)
+            DiagnosticLogger.shared.action(category: "Grooper", "Updated a bookmark in \(profile.browser.displayName).")
+            setStatus("Bookmark updated. Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func moveSelectedGrooperBookmarks(toFolderID destinationFolderID: String) async {
+        guard let profile = selectedGrooperProfile, !selectedGrooperBookmarkIDs.isEmpty, !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            let outcome = try GrooperEngine.moveBookmarks(
+                profile: profile,
+                bookmarkIDs: selectedGrooperBookmarkIDs,
+                destinationFolderID: destinationFolderID
+            )
+            selectedGrooperBookmarkIDs.removeAll()
+            DiagnosticLogger.shared.action(category: "Grooper", "Moved \(outcome.movedCount) bookmark(s) in \(profile.browser.displayName).")
+            setStatus("Moved \(outcome.movedCount) bookmark(s). Automatic backup saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func restoreGrooperBackup(_ record: GrooperBackupRecord, scope: GrooperBackupScope) async {
+        guard !isMutatingGrooper else { return }
+        isMutatingGrooper = true
+        defer { isMutatingGrooper = false }
+        do {
+            _ = try GrooperEngine.restoreBackup(record, scope: scope)
+            DiagnosticLogger.shared.action(category: "Grooper", "Restored \(scope.rawValue) backup for \(record.browserName).")
+            setStatus("Restored \(scope.rawValue) for \(record.browserName) — \(record.profileDisplayName). A pre-restore safety backup was saved.", section: .grooper)
+            await loadSelectedGrooperProfileData()
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
+    }
+
+    func deleteGrooperBackup(_ record: GrooperBackupRecord) {
+        do {
+            try GrooperEngine.deleteBackup(record)
+            grooperBackups = GrooperEngine.listBackups(for: showAllGrooperBackups ? nil : selectedGrooperProfile)
+            setStatus("Deleted backup snapshot.", section: .grooper)
+        } catch {
+            setStatus(error.localizedDescription, isError: true, section: .grooper)
+        }
     }
 }
