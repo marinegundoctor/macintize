@@ -18,7 +18,7 @@ struct WhatsNewSheet: View {
                         .font(.system(size: round(20 * model.typography.step.scale), weight: .semibold))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Split-pane Homebrew Inspector & Zap, 1-line App Descriptions, Local AI by Default")
+                    Text("Layman-friendly Launch Services & built-in Disk Space compression")
                         .font(type.subtitle)
                         .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
@@ -31,28 +31,28 @@ struct WhatsNewSheet: View {
             ScrollView(.vertical, showsIndicators: true) {
                 VStack(alignment: .leading, spacing: 14) {
                     highlightRow(
-                        icon: "mug.fill",
-                        color: .green,
-                        title: "Homebrew Apps Inspector, Cask Zap & Unused Deps",
-                        description: "Redesigned as a split-pane master/detail browser with filters, sorting, dependency & dependent warnings, caveats, installed paths, Cask Zap (removes settings/data behind a clear warning), Unused Deps (brew autoremove), and detailed Cleanup space-saved feedback."
+                        icon: "bolt.circle.fill",
+                        color: .blue,
+                        title: "Layman-Friendly Background Services (Launch Services)",
+                        description: "Redesigned as a split-pane inspector with real app icons, friendly app & vendor names, plain-English role summaries and scope badges (My Account / All Users / System-Wide), Pause & Resume for your own agents, safer Remove confirmations, and collapsible Technical Details."
                     )
                     highlightRow(
-                        icon: "text.alignleft",
-                        color: .blue,
-                        title: "Automatic One-Line App Descriptions",
-                        description: "Installed apps now show a helpful third-line summary sourced from Homebrew cask metadata, Mac App Store lookups, or on-device Apple Intelligence—cached locally by app version—plus an Ask AI button right in the app inspector."
+                        icon: "archivebox.fill",
+                        color: .teal,
+                        title: "Built-In Disk Space Compression",
+                        description: "Right-click any file or folder in Disk Space (or Top 50 Inspector) to compress using Apple's built-in tools—ZIP (ditto or custom level 1–9), Apple Archive (LZFSE / LZMA / LZ4), or Tar (XZ / Gzip). Keep the original or safely move it to Trash after archive verification, with Undo History & Summary savings tracking."
+                    )
+                    highlightRow(
+                        icon: "gearshape.fill",
+                        color: .orange,
+                        title: "Remember My Compression Defaults",
+                        description: "Check \"Always use these settings\" in the compression dialog (or configure defaults anytime in Settings → General → File Compression) to skip the options popup on repeat archiving."
                     )
                     highlightRow(
                         icon: "sparkles",
                         color: .purple,
-                        title: "Local AI Advisor On by Default & Larger Guided Tour",
-                        description: "On-device Apple Intelligence now starts enabled automatically (100% local, free, zero API keys)—with a full showcase and opt-out switch inside the Setup Wizard, larger 14\"-friendly Guided Tour cards (now including Homebrew Apps), and an optional beta pre-release update channel."
-                    )
-                    highlightRow(
-                        icon: "slider.horizontal.3",
-                        color: .teal,
-                        title: "Finder Context Menu, Safety Guardrails & Markdown Polish",
-                        description: "Finder context menu fix with 16×16 app icon, live toggle & descriptions in Settings → Integrations, shared-folder AI safety guardrails, rendered Markdown in Update Available & AI Advisor, single-line badges/dates, plus everything from v3.1."
+                        title: "Recent v3.2 Highlights Included",
+                        description: "Split-pane Homebrew Apps inspector & Cask Zap, automatic 1-line app descriptions, improved iOS WrappedBundle orphan detection, local Apple Intelligence AI Advisor on by default, and shared-folder safety guardrails."
                     )
                 }
                 .padding(.vertical, 2)

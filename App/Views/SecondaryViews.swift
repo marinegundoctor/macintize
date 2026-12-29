@@ -760,89 +760,438 @@ struct LaunchServicesView: View {
     @Bindable var model: AppViewModel
     @Environment(\.colorScheme) private var colorScheme
     @Environment(\.appTypography) private var type
+    @State private var servicePendingRemoval: LaunchServiceItem?
 
     var body: some View {
         VStack(spacing: 0) {
             SectionHeaderView(
-                title: "Launch Agents & Daemons",
-                subtitle: "Inspects background services in ~/Library/LaunchAgents, /Library/LaunchAgents, and /Library/LaunchDaemons.",
-                helpText: "Background plists marked 'Missing Binary' point to an executable that no longer exists on disk and can usually be safely unloaded and trashed."
+                title: "Background Services",
+                subtitle: "Apps and helpers that start automatically at login or run quietly in the background.",
+                helpText: "Scopes: 'My Account' runs only when you log in (you can pause, resume, or remove it without a password). 'All Users' runs for every user account. 'System-Wide' runs for the entire Mac even before login. Services marked 'Broken' point to an app or file that is no longer installed."
             ) {
-                HStack(spacing: 8) {
-                    Toggle("Missing target only", isOn: $model.showBrokenServicesOnly)
-                        .help("Show only launch plists whose target executable path no longer exists on disk.")
-                    HelpInfoButton(text: "Filters the list to broken background services left behind by deleted apps.")
-                }
                 Button("Refresh") {
                     Task { await model.scanLaunchServices() }
                 }
-                .disabled(model.isScanningServices)
-                .help("Re-scan LaunchAgents and LaunchDaemons")
+                .disabled(model.isScanningServices || model.isUpdatingLaunchService)
+                .help("Re-scan background services")
             }
             Divider()
 
-            if model.isScanningServices {
-                ProgressView("Scanning LaunchAgents and LaunchDaemons…")
+            if model.isScanningServices && model.launchServices.isEmpty {
+                ProgressView("Scanning background services…")
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
             } else {
-                List(model.filteredLaunchServices) { item in
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            HStack(spacing: 6) {
-                                Text(item.label).font(type.rowTitle)
-                                BadgePill(text: item.domain.rawValue, tint: .secondary)
-                                if item.isExecutableMissing {
-                                    BadgePill(text: "Missing Binary", tint: .red)
-                                } else if item.isLoaded {
-                                    BadgePill(text: "Loaded", tint: .green)
-                                }
-                            }
-                            Text(item.executablePath ?? item.plistURL.path)
-                                .font(type.subtitle)
-                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
-                                .lineLimit(1)
-                                .truncationMode(.middle)
-                        }
-                        Spacer()
-                        Button {
-                            let ctx = AIAdvisorItemContext.build(
-                                kind: .launchService,
-                                displayName: item.label,
-                                url: item.plistURL,
-                                sizeBytes: 0,
-                                isDirectory: false,
-                                ownerOrToolHint: "\(item.domain.rawValue)\(item.executablePath.map { " → \($0)" } ?? "")"
-                            )
-                            model.askAIAdvisor(context: ctx)
-                        } label: {
-                            Image(systemName: "sparkles")
-                                .foregroundStyle(.purple)
-                        }
-                        .buttonStyle(.borderless)
-                        .help("Ask AI Advisor what this background service does")
+                HSplitView {
+                    launchServicesListPane
+                        .frame(minWidth: 330, idealWidth: 390, maxWidth: 480, maxHeight: .infinity)
 
-                        Button {
-                            NSWorkspace.shared.activateFileViewerSelecting([item.plistURL])
-                        } label: {
-                            Image(systemName: "magnifyingglass.circle")
+                    LaunchServiceInspectorView(
+                        model: model,
+                        item: model.selectedLaunchService,
+                        onRequestRemove: { item in
+                            servicePendingRemoval = item
                         }
-                        .buttonStyle(.borderless)
-                        .help("Reveal plist in Finder")
-
-                        Button("Remove", role: .destructive) {
-                            Task { await model.removeLaunchService(item) }
-                        }
-                        .help("Boot out this service via launchctl and move its plist to Trash")
-                    }
-                    .padding(.vertical, 2)
+                    )
+                    .frame(minWidth: 380, maxWidth: .infinity, maxHeight: .infinity)
                 }
-                .listStyle(.inset)
             }
         }
         .task {
             if model.launchServices.isEmpty {
                 await model.scanLaunchServices()
             }
+        }
+        .confirmationDialog(
+            servicePendingRemoval.map { "Remove \"\($0.friendlyName)\"?" } ?? "Remove Service?",
+            isPresented: Binding(
+                get: { servicePendingRemoval != nil },
+                set: { if !$0 { servicePendingRemoval = nil } }
+            ),
+            titleVisibility: .visible
+        ) {
+            if let item = servicePendingRemoval {
+                Button("Remove Service", role: .destructive) {
+                    servicePendingRemoval = nil
+                    Task { await model.removeLaunchService(item) }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                servicePendingRemoval = nil
+            }
+        } message: {
+            if let item = servicePendingRemoval {
+                if item.domain == .globalDaemon {
+                    Text("This is a System-Wide service in /Library/LaunchDaemons. Removing it stops the service and moves its config file to Trash using an administrator prompt. For security, restoring a System-Wide daemon from Trash must be done manually.")
+                } else if item.domain == .globalAgent {
+                    Text("This service runs for All Users on this Mac. Removing it stops the service and moves its config file to Trash (you may be asked for an administrator password).")
+                } else {
+                    Text("Stops the service and moves its config file to ~/.Trash so you can restore it from Undo History if needed.")
+                }
+            }
+        }
+    }
+
+    private var launchServicesListPane: some View {
+        let filtered = model.filteredLaunchServices
+        let selectedID = model.selectedLaunchService?.id
+
+        return VStack(spacing: 0) {
+            VStack(spacing: 8) {
+                HStack(spacing: 6) {
+                    Image(systemName: "magnifyingglass")
+                        .font(.caption)
+                        .foregroundStyle(.secondary)
+                    TextField("Search apps, vendors, or labels…", text: $model.launchServiceSearchText)
+                        .textFieldStyle(.plain)
+                        .font(type.body)
+                    if !model.launchServiceSearchText.isEmpty {
+                        Button {
+                            model.launchServiceSearchText = ""
+                        } label: {
+                            Image(systemName: "xmark.circle.fill")
+                                .font(.caption)
+                                .foregroundStyle(.secondary)
+                        }
+                        .buttonStyle(.plain)
+                    }
+                }
+                .padding(.horizontal, 8)
+                .padding(.vertical, 6)
+                .background(RoundedRectangle(cornerRadius: 7).fill(Color.primary.opacity(0.06)))
+
+                HStack(spacing: 8) {
+                    Picker("Filter", selection: $model.launchServiceFilter) {
+                        ForEach(LaunchServiceFilter.allCases) { filter in
+                            Text(filter.rawValue).tag(filter)
+                        }
+                    }
+                    .labelsHidden()
+                    .controlSize(.small)
+
+                    Spacer()
+
+                    Text("\(filtered.count) of \(model.launchServices.count)")
+                        .font(type.footnote)
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                        .monospacedDigit()
+                        .fixedSize()
+                }
+            }
+            .padding(10)
+            .background(Color.primary.opacity(0.02))
+
+            Divider()
+
+            if filtered.isEmpty {
+                ContentUnavailableView(
+                    "No Matching Services",
+                    systemImage: "bolt.slash",
+                    description: Text("Try clearing the search box or switching the filter to All.")
+                )
+            } else {
+                List(filtered) { item in
+                    let isSelected = selectedID == item.id
+                    Button {
+                        model.selectedLaunchServiceID = item.id
+                    } label: {
+                        HStack(spacing: 10) {
+                            launchServiceIcon(for: item, size: 30)
+
+                            VStack(alignment: .leading, spacing: 3) {
+                                HStack(spacing: 6) {
+                                    Text(item.friendlyName)
+                                        .font(type.rowTitle)
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                    Spacer(minLength: 4)
+                                    if item.isExecutableMissing {
+                                        BadgePill(text: "Broken", tint: .red)
+                                    } else if item.isDisabled {
+                                        BadgePill(text: "Paused", tint: .orange)
+                                    } else if item.isLoaded {
+                                        BadgePill(text: "Running", tint: .green)
+                                    }
+                                }
+
+                                Text(item.vendorName.map { "\($0) · \(item.domain.plainEnglishScope)" } ?? item.domain.plainEnglishScope)
+                                    .font(type.footnote)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    .lineLimit(1)
+
+                                if !item.roleSummary.isEmpty {
+                                    Text(item.roleSummary)
+                                        .font(type.subtitle)
+                                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                        .lineLimit(1)
+                                        .truncationMode(.tail)
+                                }
+                            }
+                        }
+                        .padding(.vertical, 4)
+                        .padding(.horizontal, 6)
+                        .contentShape(Rectangle())
+                        .background(
+                            RoundedRectangle(cornerRadius: 7)
+                                .fill(isSelected ? Color.accentColor.opacity(0.16) : Color.clear)
+                        )
+                    }
+                    .buttonStyle(.plain)
+                    .listRowInsets(EdgeInsets(top: 2, leading: 6, bottom: 2, trailing: 6))
+                    .listRowSeparator(.hidden)
+                }
+                .listStyle(.plain)
+            }
+        }
+    }
+}
+
+@ViewBuilder
+private func launchServiceIcon(for item: LaunchServiceItem, size: CGFloat) -> some View {
+    if let appPath = item.associatedAppPath {
+        Image(nsImage: NSWorkspace.shared.icon(forFile: appPath))
+            .resizable()
+            .scaledToFit()
+            .frame(width: size, height: size)
+    } else {
+        let style: (symbol: String, tint: Color) = {
+            switch item.domain {
+            case .userAgent: return ("person.crop.circle.fill", .blue)
+            case .globalAgent: return ("person.2.circle.fill", .teal)
+            case .globalDaemon: return ("gearshape.2.fill", .indigo)
+            }
+        }()
+        Image(systemName: style.symbol)
+            .font(.system(size: size * 0.56))
+            .foregroundStyle(style.tint)
+            .frame(width: size, height: size)
+            .background(RoundedRectangle(cornerRadius: size * 0.24).fill(style.tint.opacity(0.14)))
+    }
+}
+
+private struct LaunchServiceInspectorView: View {
+    @Bindable var model: AppViewModel
+    let item: LaunchServiceItem?
+    let onRequestRemove: (LaunchServiceItem) -> Void
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
+    @State private var showTechnicalDetails = false
+
+    var body: some View {
+        if let item {
+            ScrollView {
+                VStack(alignment: .leading, spacing: 16) {
+                    // Header Card
+                    HStack(alignment: .top, spacing: 14) {
+                        launchServiceIcon(for: item, size: 52)
+                        VStack(alignment: .leading, spacing: 5) {
+                            Text(item.friendlyName)
+                                .font(.system(size: round(18 * model.typography.step.scale), weight: .semibold))
+                                .textSelection(.enabled)
+                                .fixedSize(horizontal: false, vertical: true)
+
+                            if let vendor = item.vendorName {
+                                Text("Provided by \(vendor)")
+                                    .font(type.subtitle)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                            }
+
+                            HStack(spacing: 6) {
+                                if item.isExecutableMissing {
+                                    BadgePill(text: "Broken — App Missing", tint: .red)
+                                } else if item.isDisabled {
+                                    BadgePill(text: "Paused", tint: .orange)
+                                } else if item.isLoaded {
+                                    BadgePill(text: "Running Now", tint: .green)
+                                } else {
+                                    BadgePill(text: "Idle", tint: .secondary)
+                                }
+                                BadgePill(text: item.domain.plainEnglishScope, tint: .blue)
+                                if item.runAtLoad {
+                                    BadgePill(text: "Starts at Login", tint: .teal)
+                                }
+                                if item.keepAlive {
+                                    BadgePill(text: "Always Running", tint: .purple)
+                                }
+                            }
+                        }
+                        Spacer(minLength: 0)
+                    }
+
+                    // Broken Service Warning Banner
+                    if item.isExecutableMissing {
+                        HStack(alignment: .top, spacing: 10) {
+                            Image(systemName: "exclamationmark.triangle.fill")
+                                .foregroundStyle(.red)
+                                .font(.title3)
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text("App or Executable Missing")
+                                    .font(type.rowTitle)
+                                Text("The program this background service tries to launch is no longer on your Mac. Removing it is almost always safe.")
+                                    .font(type.subtitle)
+                                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    .fixedSize(horizontal: false, vertical: true)
+                            }
+                        }
+                        .padding(12)
+                        .frame(maxWidth: .infinity, alignment: .leading)
+                        .background(RoundedRectangle(cornerRadius: 10).fill(Color.red.opacity(0.10)))
+                    }
+
+                    // Plain-English Summary Card
+                    VStack(alignment: .leading, spacing: 8) {
+                        Text("What This Service Does")
+                            .font(type.footnote.weight(.semibold))
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                            .textCase(.uppercase)
+
+                        Text(item.roleSummary.isEmpty ? "Background service registered with macOS." : item.roleSummary)
+                            .font(type.body)
+                            .fixedSize(horizontal: false, vertical: true)
+
+                        Text(item.domain.plainEnglishExplanation)
+                            .font(type.subtitle)
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+
+                    // Behavior & Schedule Card
+                    VStack(alignment: .leading, spacing: 10) {
+                        Text("How & When It Runs")
+                            .font(type.footnote.weight(.semibold))
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                            .textCase(.uppercase)
+
+                        Grid(alignment: .leading, horizontalSpacing: 16, verticalSpacing: 8) {
+                            GridRow {
+                                Text("Scope").foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                Text("\(item.domain.plainEnglishScope) (\(item.domain.rawValue))")
+                            }
+                            GridRow {
+                                Text("Status").foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                Text(item.isExecutableMissing ? "Broken (target missing)" : (item.isDisabled ? "Paused" : (item.isLoaded ? "Running now" : "Loaded on demand / idle")))
+                            }
+                            GridRow {
+                                Text("Startup").foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                Text(item.runAtLoad ? "Starts automatically at login / boot" : "Triggered on demand or schedule")
+                            }
+                            if item.keepAlive {
+                                GridRow {
+                                    Text("Persistence").foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    Text("Keeps itself running (restarts if quit)")
+                                }
+                            }
+                            if let schedule = item.scheduleDescription {
+                                GridRow {
+                                    Text("Schedule").foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    Text(schedule)
+                                }
+                            }
+                            if let appURL = item.associatedAppURL {
+                                GridRow {
+                                    Text("App").foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                    HStack(spacing: 8) {
+                                        Text(appURL.lastPathComponent)
+                                            .lineLimit(1)
+                                            .truncationMode(.middle)
+                                        Button("Reveal") {
+                                            NSWorkspace.shared.activateFileViewerSelecting([appURL])
+                                        }
+                                        .buttonStyle(.borderless)
+                                        .font(type.footnote)
+                                    }
+                                }
+                            }
+                        }
+                        .font(type.subtitle)
+                    }
+                    .padding(14)
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.04)))
+
+                    // Actions
+                    HStack(spacing: 10) {
+                        if item.domain == .userAgent && !item.isExecutableMissing {
+                            Button {
+                                Task { await model.toggleLaunchServiceEnabled(item) }
+                            } label: {
+                                Label(item.isDisabled ? "Resume Service" : "Pause Service", systemImage: item.isDisabled ? "play.circle" : "pause.circle")
+                            }
+                            .buttonStyle(.bordered)
+                            .disabled(model.isUpdatingLaunchService)
+                            .help(item.isDisabled ? "Re-enable this service so it runs automatically again" : "Temporarily disable this service without removing its file")
+                        }
+
+                        Button {
+                            let hint = "\(item.friendlyName) (\(item.domain.plainEnglishScope)) → \(item.fullCommandString)"
+                            let ctx = AIAdvisorItemContext.build(
+                                kind: .launchService,
+                                displayName: item.label,
+                                url: item.plistURL,
+                                sizeBytes: 0,
+                                isDirectory: false,
+                                ownerOrToolHint: hint
+                            )
+                            model.askAIAdvisor(context: ctx)
+                        } label: {
+                            Label("Ask AI Advisor", systemImage: "sparkles")
+                        }
+                        .buttonStyle(.bordered)
+                        .tint(.purple)
+
+                        Button {
+                            NSWorkspace.shared.activateFileViewerSelecting([item.plistURL])
+                        } label: {
+                            Label("Reveal File", systemImage: "magnifyingglass.circle")
+                        }
+                        .buttonStyle(.bordered)
+
+                        Spacer()
+
+                        Button(role: .destructive) {
+                            onRequestRemove(item)
+                        } label: {
+                            Label("Remove…", systemImage: "trash")
+                        }
+                        .buttonStyle(.borderedProminent)
+                        .tint(.red)
+                    }
+
+                    // Collapsible Technical Details
+                    DisclosureGroup("Technical Details", isExpanded: $showTechnicalDetails) {
+                        VStack(alignment: .leading, spacing: 10) {
+                            detailRow(title: "Service Label", value: item.label)
+                            detailRow(title: "Config File (.plist)", value: item.plistURL.path)
+                            detailRow(title: "Full Command", value: item.fullCommandString)
+                        }
+                        .padding(.top, 8)
+                    }
+                    .font(type.subtitle.weight(.medium))
+                    .padding(14)
+                    .background(RoundedRectangle(cornerRadius: 10).fill(Color.primary.opacity(0.03)))
+                }
+                .padding(18)
+            }
+        } else {
+            ContentUnavailableView(
+                "Select a Service",
+                systemImage: "bolt.circle",
+                description: Text("Choose a background service on the left to see what it does in plain English.")
+            )
+        }
+    }
+
+    private func detailRow(title: String, value: String) -> some View {
+        VStack(alignment: .leading, spacing: 2) {
+            Text(title)
+                .font(type.footnote.weight(.semibold))
+                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+            Text(value)
+                .font(.system(size: max(11, round(11.5 * model.typography.step.scale)), design: .monospaced))
+                .textSelection(.enabled)
+                .fixedSize(horizontal: false, vertical: true)
         }
     }
 }

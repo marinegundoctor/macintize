@@ -694,3 +694,192 @@ private final class ProgressTracker: @unchecked Sendable {
         )
     }
 }
+
+// MARK: - Legal Built-In Compression Engine
+
+public enum DiskCompressionError: LocalizedError, Sendable {
+    case sourceNotFound(String)
+    case parentNotWritable(String)
+    case commandFailed(String)
+    case archiveVerificationFailed(String)
+
+    public var errorDescription: String? {
+        switch self {
+        case .sourceNotFound(let path):
+            return "The selected item no longer exists: \(path)"
+        case .parentNotWritable(let path):
+            return "Cannot write the compressed archive into this folder (permission denied): \(path)"
+        case .commandFailed(let detail):
+            return "Compression failed: \(detail)"
+        case .archiveVerificationFailed(let path):
+            return "The archive could not be verified at \(path). The original item was left untouched."
+        }
+    }
+}
+
+/// Compresses files and folders using exclusively Apple's built-in macOS command-line tools
+/// (`/usr/bin/ditto`, `/usr/bin/zip`, `/usr/bin/aa`, `/usr/bin/tar`) — zero third-party binaries.
+public enum DiskCompressionEngine {
+    public static func uniqueArchiveURL(
+        for sourceURL: URL,
+        method: DiskCompressionMethod,
+        fileManager: FileManager = .default
+    ) -> URL {
+        let standardized = sourceURL.standardizedFileURL
+        let parent = standardized.deletingLastPathComponent()
+        let baseName = standardized.lastPathComponent
+        let ext = method.fileExtension
+
+        let first = parent.appendingPathComponent("\(baseName).\(ext)")
+        if !fileManager.fileExists(atPath: first.path) {
+            return first
+        }
+
+        var counter = 2
+        while counter < 10_000 {
+            let candidate = parent.appendingPathComponent("\(baseName) \(counter).\(ext)")
+            if !fileManager.fileExists(atPath: candidate.path) {
+                return candidate
+            }
+            counter += 1
+        }
+        return parent.appendingPathComponent("\(baseName)-\(UUID().uuidString.prefix(8)).\(ext)")
+    }
+
+    public static func compress(
+        itemAt sourceURL: URL,
+        settings: DiskCompressionSettings,
+        homeDirectory: URL = SystemPaths.homeDirectory,
+        trashRoot: URL = SystemPaths.userTrashDirectory,
+        ledgerURL: URL = SystemPaths.undoLedgerURL
+    ) async throws -> DiskCompressionResult {
+        let fm = FileManager.default
+        let standardized = sourceURL.standardizedFileURL
+        var isDirObjC: ObjCBool = false
+        guard fm.fileExists(atPath: standardized.path, isDirectory: &isDirObjC) else {
+            throw DiskCompressionError.sourceNotFound(standardized.path)
+        }
+        let isDirectory = isDirObjC.boolValue
+        let parentDir = standardized.deletingLastPathComponent()
+        let sourceName = standardized.lastPathComponent
+
+        guard fm.isWritableFile(atPath: parentDir.path) else {
+            throw DiskCompressionError.parentNotWritable(parentDir.path)
+        }
+
+        let originalBytes = AppInventoryScanner.allocatedSize(of: standardized)
+        let archiveURL = uniqueArchiveURL(for: standardized, method: settings.method, fileManager: fm)
+
+        let executable: URL
+        let arguments: [String]
+        var workingDirectory: URL? = nil
+
+        switch settings.method {
+        case .zipDitto:
+            executable = URL(fileURLWithPath: "/usr/bin/ditto")
+            arguments = ["-c", "-k", "--sequesterRsrc", "--keepParent", standardized.path, archiveURL.path]
+
+        case .zipCustom:
+            let level = min(9, max(1, settings.zipLevel))
+            executable = URL(fileURLWithPath: "/usr/bin/zip")
+            workingDirectory = parentDir
+            arguments = isDirectory
+                ? ["-\(level)", "-r", "-q", archiveURL.path, sourceName]
+                : ["-\(level)", "-q", archiveURL.path, sourceName]
+
+        case .appleArchiveLZFSE, .appleArchiveLZMA, .appleArchiveLZ4:
+            let alg: String
+            switch settings.method {
+            case .appleArchiveLZFSE: alg = "lzfse"
+            case .appleArchiveLZMA: alg = "lzma"
+            case .appleArchiveLZ4: alg = "lz4"
+            default: alg = "lzfse"
+            }
+            executable = URL(fileURLWithPath: "/usr/bin/aa")
+            if isDirectory {
+                arguments = ["archive", "-a", alg, "-D", standardized.path, "-o", archiveURL.path]
+            } else {
+                arguments = ["archive", "-a", alg, "-d", parentDir.path, "-include-path", sourceName, "-o", archiveURL.path]
+            }
+
+        case .tarXZ:
+            executable = URL(fileURLWithPath: "/usr/bin/tar")
+            workingDirectory = parentDir
+            arguments = ["-cJf", archiveURL.path, sourceName]
+
+        case .tarGZ:
+            executable = URL(fileURLWithPath: "/usr/bin/tar")
+            workingDirectory = parentDir
+            arguments = ["-czf", archiveURL.path, sourceName]
+        }
+
+        let runResult: SubprocessResult
+        do {
+            runResult = try await SubprocessRunner.runAsync(
+                executable: executable,
+                arguments: arguments,
+                currentDirectory: workingDirectory,
+                timeoutSeconds: 600
+            )
+        } catch {
+            try? fm.removeItem(at: archiveURL)
+            throw DiskCompressionError.commandFailed(error.localizedDescription)
+        }
+
+        guard runResult.succeeded else {
+            try? fm.removeItem(at: archiveURL)
+            let stderr = runResult.stderr.trimmingCharacters(in: .whitespacesAndNewlines)
+            let stdout = runResult.stdout.trimmingCharacters(in: .whitespacesAndNewlines)
+            let detail = !stderr.isEmpty ? stderr : (!stdout.isEmpty ? stdout : "exit code \(runResult.exitCode)")
+            throw DiskCompressionError.commandFailed(detail)
+        }
+
+        // Verify the resulting archive exists and is non-empty before ever touching the original.
+        let fileSize = (try? fm.attributesOfItem(atPath: archiveURL.path)[.size] as? Int64) ?? 0
+        guard fm.fileExists(atPath: archiveURL.path), fileSize > 0 else {
+            try? fm.removeItem(at: archiveURL)
+            throw DiskCompressionError.archiveVerificationFailed(archiveURL.path)
+        }
+
+        let allocatedArchiveBytes = max(fileSize, AppInventoryScanner.allocatedSize(of: archiveURL))
+        var originalTrashed = false
+        var trashFailureMessage: String?
+
+        if settings.postAction == .trashOriginal {
+            do {
+                _ = try PathSafetyPolicy.validateForRemoval(
+                    path: standardized.path,
+                    allowSymlinkToProtectedTarget: false,
+                    allowUserContentDescendants: true,
+                    homeDirectory: homeDirectory
+                )
+                let trashResult = await TrashAndUndoEngine.trash(
+                    urls: [standardized],
+                    label: "compress-\(sourceName)",
+                    trashRoot: trashRoot,
+                    ledgerURL: ledgerURL,
+                    homeDirectory: homeDirectory,
+                    allowElevation: false,
+                    allowUserContentDescendants: true
+                )
+                originalTrashed = trashResult.movedCount > 0
+                if !trashResult.failedMessages.isEmpty {
+                    trashFailureMessage = trashResult.failedMessages.joined(separator: " ")
+                }
+            } catch {
+                originalTrashed = false
+                trashFailureMessage = "Archive created, but the original item was kept because it is protected by PathSafetyPolicy."
+            }
+        }
+
+        return DiskCompressionResult(
+            sourceURL: standardized,
+            archiveURL: archiveURL,
+            method: settings.method,
+            originalBytes: originalBytes,
+            archiveBytes: allocatedArchiveBytes,
+            originalTrashed: originalTrashed,
+            trashFailureMessage: trashFailureMessage
+        )
+    }
+}

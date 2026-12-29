@@ -169,6 +169,76 @@ struct SettingsView: View {
                     }
                 }
 
+                Section("File Compression (Disk Space)") {
+                    Picker("Default Format", selection: Binding(
+                        get: { model.diskCompressionSettings.method },
+                        set: { newMethod in
+                            var updated = model.diskCompressionSettings
+                            updated.method = newMethod
+                            model.setDiskCompressionSettings(updated)
+                        }
+                    )) {
+                        ForEach(DiskCompressionMethod.allCases) { method in
+                            Text(method.displayName).tag(method)
+                        }
+                    }
+                    Text(model.diskCompressionSettings.method.summary)
+                        .font(type.footnote)
+                        .foregroundStyle(.secondary)
+
+                    if model.diskCompressionSettings.method.supportsCompressionLevel {
+                        VStack(alignment: .leading, spacing: 4) {
+                            HStack {
+                                Text("ZIP Compression Level")
+                                Spacer()
+                                Text("Level \(model.diskCompressionSettings.zipLevel)")
+                                    .font(type.footnote)
+                                    .foregroundStyle(.secondary)
+                                    .monospacedDigit()
+                            }
+                            Slider(
+                                value: Binding(
+                                    get: { Double(model.diskCompressionSettings.zipLevel) },
+                                    set: { newLevel in
+                                        var updated = model.diskCompressionSettings
+                                        updated.zipLevel = Int(newLevel)
+                                        model.setDiskCompressionSettings(updated)
+                                    }
+                                ),
+                                in: 1...9,
+                                step: 1
+                            )
+                        }
+                    }
+
+                    Picker("After Compressing", selection: Binding(
+                        get: { model.diskCompressionSettings.postAction },
+                        set: { newAction in
+                            var updated = model.diskCompressionSettings
+                            updated.postAction = newAction
+                            model.setDiskCompressionSettings(updated)
+                        }
+                    )) {
+                        ForEach(DiskCompressionPostAction.allCases) { action in
+                            Text(action.displayName).tag(action)
+                        }
+                    }
+
+                    VStack(alignment: .leading, spacing: 3) {
+                        Toggle("Always use these settings (skip options dialog)", isOn: Binding(
+                            get: { model.diskCompressionSettings.alwaysUseWithoutPrompt },
+                            set: { alwaysUse in
+                                var updated = model.diskCompressionSettings
+                                updated.alwaysUseWithoutPrompt = alwaysUse
+                                model.setDiskCompressionSettings(updated)
+                            }
+                        ))
+                        Text("When enabled, right-clicking Compress… in Disk Space runs immediately using these defaults. You can still choose Keep or Trash directly from the submenu.")
+                            .font(type.footnote)
+                            .foregroundStyle(.secondary)
+                    }
+                }
+
                 Section("Sidebar Brand Icon") {
                     Picker("Click Action", selection: Binding(
                         get: { model.sidebarIconAction },

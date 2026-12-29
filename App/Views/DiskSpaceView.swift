@@ -148,6 +148,9 @@ struct DiskSpaceView: View {
             handleDrop(providers)
         }
         .quickLookPreview($quickLookURL)
+        .sheet(isPresented: $model.showCompressionOptionsSheet) {
+            DiskCompressionOptionsSheet(model: model)
+        }
         .confirmationDialog(
             "Move \(model.selectedDiskItems.count) item(s) (\(Formatting.byteString(model.selectedDiskTotalBytes))) to Trash?",
             isPresented: $confirmTrash
@@ -739,6 +742,42 @@ struct DiskSpaceView: View {
                 }
                 Button("Quick Look") { quickLookURL = child.url }
                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([child.url]) }
+                Divider()
+                Menu("Compress") {
+                    Button("Compress…") {
+                        model.requestCompressDiskItem(
+                            url: child.url,
+                            name: child.name,
+                            sizeBytes: child.sizeBytes,
+                            isDirectory: child.isDirectory
+                        )
+                    }
+                    .disabled(model.isCompressingDiskItem)
+
+                    Button("Compress & Keep Original") {
+                        model.requestCompressDiskItem(
+                            url: child.url,
+                            name: child.name,
+                            sizeBytes: child.sizeBytes,
+                            isDirectory: child.isDirectory,
+                            forcedPostAction: .keepOriginal
+                        )
+                    }
+                    .disabled(model.isCompressingDiskItem)
+
+                    if selectable {
+                        Button("Compress & Move Original to Trash") {
+                            model.requestCompressDiskItem(
+                                url: child.url,
+                                name: child.name,
+                                sizeBytes: child.sizeBytes,
+                                isDirectory: child.isDirectory,
+                                forcedPostAction: .trashOriginal
+                            )
+                        }
+                        .disabled(model.isCompressingDiskItem)
+                    }
+                }
             }
             if selectable {
                 Divider()
@@ -919,6 +958,64 @@ struct DiskSpaceView: View {
                         .onTapGesture(count: 2) {
                             quickLookURL = file.url
                         }
+                        .contextMenu {
+                            Button("Ask AI Advisor") {
+                                let ctx = AIAdvisorItemContext.build(
+                                    kind: .diskSpaceItem,
+                                    displayName: file.name,
+                                    url: file.url,
+                                    sizeBytes: file.sizeBytes,
+                                    isDirectory: false,
+                                    ownerOrToolHint: file.category.rawValue,
+                                    modifiedAt: file.modifiedAt
+                                )
+                                model.askAIAdvisor(context: ctx)
+                            }
+                            Button("Quick Look") { quickLookURL = file.url }
+                            Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([file.url]) }
+                            Divider()
+                            Menu("Compress") {
+                                Button("Compress…") {
+                                    model.requestCompressDiskItem(
+                                        url: file.url,
+                                        name: file.name,
+                                        sizeBytes: file.sizeBytes,
+                                        isDirectory: false
+                                    )
+                                }
+                                .disabled(model.isCompressingDiskItem)
+
+                                Button("Compress & Keep Original") {
+                                    model.requestCompressDiskItem(
+                                        url: file.url,
+                                        name: file.name,
+                                        sizeBytes: file.sizeBytes,
+                                        isDirectory: false,
+                                        forcedPostAction: .keepOriginal
+                                    )
+                                }
+                                .disabled(model.isCompressingDiskItem)
+
+                                if selectable {
+                                    Button("Compress & Move Original to Trash") {
+                                        model.requestCompressDiskItem(
+                                            url: file.url,
+                                            name: file.name,
+                                            sizeBytes: file.sizeBytes,
+                                            isDirectory: false,
+                                            forcedPostAction: .trashOriginal
+                                        )
+                                    }
+                                    .disabled(model.isCompressingDiskItem)
+                                }
+                            }
+                            if selectable {
+                                Divider()
+                                Button(isStaged ? "Unstage from Trash" : "Stage for Trash") {
+                                    model.toggleDiskSelection(path: file.path, sizeBytes: file.sizeBytes)
+                                }
+                            }
+                        }
                     }
                     .listStyle(.inset)
                 }
@@ -1041,24 +1138,41 @@ struct DiskSpaceView: View {
                                 .controlSize(.small)
                             }
 
-                            Button {
-                                let ctx = AIAdvisorItemContext.build(
-                                    kind: .diskSpaceItem,
-                                    displayName: file.name,
-                                    url: file.url,
-                                    sizeBytes: file.sizeBytes,
-                                    isDirectory: false,
-                                    ownerOrToolHint: file.category.rawValue,
-                                    modifiedAt: file.modifiedAt
-                                )
-                                model.askAIAdvisor(context: ctx)
-                            } label: {
-                                Label("Ask AI Advisor", systemImage: "sparkles")
-                                    .frame(maxWidth: .infinity)
+                            HStack(spacing: 8) {
+                                Button {
+                                    let ctx = AIAdvisorItemContext.build(
+                                        kind: .diskSpaceItem,
+                                        displayName: file.name,
+                                        url: file.url,
+                                        sizeBytes: file.sizeBytes,
+                                        isDirectory: false,
+                                        ownerOrToolHint: file.category.rawValue,
+                                        modifiedAt: file.modifiedAt
+                                    )
+                                    model.askAIAdvisor(context: ctx)
+                                } label: {
+                                    Label("Ask AI", systemImage: "sparkles")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .tint(.purple)
+                                .controlSize(.small)
+
+                                Button {
+                                    model.requestCompressDiskItem(
+                                        url: file.url,
+                                        name: file.name,
+                                        sizeBytes: file.sizeBytes,
+                                        isDirectory: false
+                                    )
+                                } label: {
+                                    Label("Compress…", systemImage: "archivebox")
+                                        .frame(maxWidth: .infinity)
+                                }
+                                .buttonStyle(.bordered)
+                                .controlSize(.small)
+                                .disabled(model.isCompressingDiskItem)
                             }
-                            .buttonStyle(.bordered)
-                            .tint(.purple)
-                            .controlSize(.small)
 
                             if selectable {
                                 Button {
@@ -1158,11 +1272,20 @@ struct DiskSpaceView: View {
 
     private var bottomActionFooter: some View {
         HStack(spacing: 10) {
-            Text("\(model.selectedDiskItems.count) selected · \(Formatting.byteString(model.selectedDiskTotalBytes))")
-                .font(.callout)
-                .foregroundStyle(.secondary)
-                .lineLimit(1)
-                .monospacedDigit()
+            if model.isCompressingDiskItem {
+                ProgressView()
+                    .controlSize(.small)
+                Text(model.compressionProgressText)
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+            } else {
+                Text("\(model.selectedDiskItems.count) selected · \(Formatting.byteString(model.selectedDiskTotalBytes))")
+                    .font(.callout)
+                    .foregroundStyle(.secondary)
+                    .lineLimit(1)
+                    .monospacedDigit()
+            }
             Spacer()
             Button("Clear Selection") {
                 model.clearDiskSelection()
@@ -1721,5 +1844,151 @@ private struct TreemapChartView: View {
             return leaf
         }
         return layout.containers.first(where: { $0.rect.contains(point) })
+    }
+}
+
+private struct DiskCompressionOptionsSheet: View {
+    @Bindable var model: AppViewModel
+    @Environment(\.dismiss) private var dismiss
+    @Environment(\.colorScheme) private var colorScheme
+    @Environment(\.appTypography) private var type
+
+    @State private var selectedMethod: DiskCompressionMethod = .zipDitto
+    @State private var zipLevel: Double = 6
+    @State private var postAction: DiskCompressionPostAction = .keepOriginal
+    @State private var alwaysUse = false
+
+    var body: some View {
+        let target = model.pendingCompressionTarget
+        VStack(alignment: .leading, spacing: 16) {
+            HStack(spacing: 12) {
+                if let target {
+                    Image(nsImage: NSWorkspace.shared.icon(forFile: target.url.path))
+                        .resizable()
+                        .frame(width: 44, height: 44)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Compress \"\(target.name)\"")
+                            .font(.system(size: round(17 * model.typography.step.scale), weight: .semibold))
+                            .lineLimit(1)
+                            .truncationMode(.middle)
+                        Text("\(target.isDirectory ? "Folder" : "File") · \(Formatting.byteString(target.sizeBytes))")
+                            .font(type.subtitle)
+                            .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                    }
+                }
+                Spacer(minLength: 0)
+            }
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
+                Text("Compression Format")
+                    .font(type.footnote.weight(.semibold))
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                    .textCase(.uppercase)
+
+                Picker("Format", selection: $selectedMethod) {
+                    ForEach(DiskCompressionMethod.allCases) { method in
+                        Text(method.displayName).tag(method)
+                    }
+                }
+                .labelsHidden()
+                .frame(maxWidth: .infinity, alignment: .leading)
+
+                Text(selectedMethod.summary)
+                    .font(type.footnote)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                    .fixedSize(horizontal: false, vertical: true)
+
+                if selectedMethod.supportsCompressionLevel {
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text("ZIP Compression Level")
+                                .font(type.subtitle)
+                            Spacer()
+                            Text("Level \(Int(zipLevel)) (\(zipLevel <= 3 ? "Faster" : (zipLevel >= 8 ? "Smallest" : "Balanced")))")
+                                .font(type.footnote)
+                                .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                                .monospacedDigit()
+                        }
+                        Slider(value: $zipLevel, in: 1...9, step: 1)
+                    }
+                    .padding(.top, 4)
+                }
+            }
+
+            VStack(alignment: .leading, spacing: 8) {
+                Text("After Compressing")
+                    .font(type.footnote.weight(.semibold))
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                    .textCase(.uppercase)
+
+                Picker("After Compressing", selection: $postAction) {
+                    Text("Keep Original").tag(DiskCompressionPostAction.keepOriginal)
+                    Text("Move Original to Trash").tag(DiskCompressionPostAction.trashOriginal)
+                }
+                .pickerStyle(.radioGroup)
+                .labelsHidden()
+                .disabled(target?.canTrashOriginal == false)
+
+                if target?.canTrashOriginal == false {
+                    Label("This item is protected by PathSafetyPolicy, so only 'Keep Original' is available.", systemImage: "lock.fill")
+                        .font(type.footnote)
+                        .foregroundStyle(.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                } else if postAction == .trashOriginal {
+                    Text("The original is only moved to ~/.Trash after the archive finishes and is verified non-empty. You can restore it from Undo History.")
+                        .font(type.footnote)
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+
+            Toggle("Always use these settings (can change in Settings → General)", isOn: $alwaysUse)
+                .font(type.subtitle)
+
+            Divider()
+
+            HStack {
+                Text("Uses built-in macOS tools only")
+                    .font(type.footnote)
+                    .foregroundStyle(.tertiary)
+                Spacer()
+                Button("Cancel", role: .cancel) {
+                    dismiss()
+                }
+                Button("Compress") {
+                    guard let target else {
+                        dismiss()
+                        return
+                    }
+                    let chosen = DiskCompressionSettings(
+                        method: selectedMethod,
+                        zipLevel: Int(zipLevel),
+                        postAction: target.canTrashOriginal ? postAction : .keepOriginal,
+                        alwaysUseWithoutPrompt: alwaysUse
+                    )
+                    model.setDiskCompressionSettings(chosen)
+                    dismiss()
+                    Task { await model.executeDiskCompression(target: target, settings: chosen) }
+                }
+                .buttonStyle(.borderedProminent)
+                .keyboardShortcut(.defaultAction)
+            }
+        }
+        .padding(20)
+        .frame(width: 500)
+        .environment(\.appTypography, model.typography)
+        .onAppear {
+            let current = model.diskCompressionSettings
+            selectedMethod = current.method
+            zipLevel = Double(current.zipLevel)
+            if model.pendingCompressionTarget?.canTrashOriginal == false {
+                postAction = .keepOriginal
+            } else {
+                postAction = current.postAction
+            }
+            alwaysUse = current.alwaysUseWithoutPrompt
+        }
     }
 }

@@ -1022,6 +1022,137 @@ struct DiagnosticsAndV31UpdatesTests {
         let foundIDs = Set(orphans.map { $0.inferredIdentifier.lowercased() })
         #expect(foundIDs == ["com.uninstalled.oldapp"])
     }
+
+    @Test("LaunchServicesEngine humanizes labels, vendors, roles, and schedules")
+    func launchServicesHumanizerAndSchedule() {
+        let googleUpdater = LaunchServicesEngine.humanizeService(
+            label: "com.google.GoogleUpdater.wake",
+            domain: .userAgent,
+            executablePath: "/Applications/GoogleUpdater.app/Contents/MacOS/GoogleUpdater",
+            programArguments: [],
+            associatedAppPath: nil,
+            runAtLoad: true,
+            keepAlive: false,
+            scheduleDescription: "Every 1 hour"
+        )
+        #expect(googleUpdater.vendorName == "Google")
+        #expect(googleUpdater.roleSummary.contains("updates"))
+        #expect(googleUpdater.roleSummary.contains("Starts at login"))
+        #expect(googleUpdater.roleSummary.contains("Every 1 hour"))
+
+        let brewSvc = LaunchServicesEngine.humanizeService(
+            label: "homebrew.mxcl.postgresql",
+            domain: .userAgent,
+            executablePath: "/opt/homebrew/bin/postgres",
+            programArguments: [],
+            associatedAppPath: nil,
+            runAtLoad: true,
+            keepAlive: true,
+            scheduleDescription: nil
+        )
+        #expect(brewSvc.vendorName == "Homebrew")
+        #expect(brewSvc.friendlyName.contains("Postgresql"))
+        #expect(brewSvc.roleSummary.contains("Homebrew"))
+
+        #expect(LaunchServicesEngine.formatSchedule(startInterval: 3600, calendarInterval: nil) == "Every 1 hour")
+        #expect(LaunchServicesEngine.formatSchedule(startInterval: 1800, calendarInterval: nil) == "Every 30 minutes")
+        #expect(LaunchServicesEngine.formatSchedule(startInterval: 86400, calendarInterval: nil) == "Every day")
+        #expect(LaunchServicesEngine.formatSchedule(startInterval: nil, calendarInterval: ["Hour": 3, "Minute": 15]) == "Daily at 03:15")
+        #expect(LaunchServicesEngine.formatSchedule(startInterval: nil, calendarInterval: ["Weekday": 1, "Hour": 9, "Minute": 0]) == "Weekly (Mon at 09:00)")
+        #expect(LaunchServicesEngine.formatSchedule(startInterval: nil, calendarInterval: [["Hour": 8], ["Hour": 20]]) == "Scheduled (2 times)")
+    }
+
+    @Test("DiskCompressionEngine avoids collisions and round-trips ZIP, Apple Archive, and Tar.GZ")
+    func diskCompressionEngineRoundTrip() async throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-compress-\(UUID().uuidString)", isDirectory: true)
+        let fakeHome = root.appendingPathComponent("Home", isDirectory: true)
+        let fakeTrash = root.appendingPathComponent("Trash", isDirectory: true)
+        let fakeLedger = root.appendingPathComponent("undo-ledger.json")
+        let workDir = fakeHome.appendingPathComponent("Downloads", isDirectory: true)
+        let sampleFolder = workDir.appendingPathComponent("SampleFolder", isDirectory: true)
+        try fm.createDirectory(at: sampleFolder, withIntermediateDirectories: true)
+        try fm.createDirectory(at: fakeTrash, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        let repeated = String(repeating: "macintize compression verification line.\n", count: 500)
+        let singleFile = workDir.appendingPathComponent("notes.txt")
+        try Data(repeated.utf8).write(to: singleFile)
+        try Data(repeated.utf8).write(to: sampleFolder.appendingPathComponent("a.txt"))
+        try Data("small".utf8).write(to: sampleFolder.appendingPathComponent("b.txt"))
+
+        // 1. Collision avoidance
+        let firstZip = DiskCompressionEngine.uniqueArchiveURL(for: sampleFolder, method: .zipDitto, fileManager: fm)
+        #expect(firstZip.lastPathComponent == "SampleFolder.zip")
+        try Data("placeholder".utf8).write(to: firstZip)
+        let secondZip = DiskCompressionEngine.uniqueArchiveURL(for: sampleFolder, method: .zipDitto, fileManager: fm)
+        #expect(secondZip.lastPathComponent == "SampleFolder 2.zip")
+        try? fm.removeItem(at: firstZip)
+
+        // 2. ZIP (ditto) on folder keeping original
+        let zipResult = try await DiskCompressionEngine.compress(
+            itemAt: sampleFolder,
+            settings: DiskCompressionSettings(method: .zipDitto, postAction: .keepOriginal),
+            homeDirectory: fakeHome,
+            trashRoot: fakeTrash,
+            ledgerURL: fakeLedger
+        )
+        #expect(fm.fileExists(atPath: zipResult.archiveURL.path))
+        #expect(zipResult.archiveBytes > 0)
+        #expect(!zipResult.originalTrashed)
+        #expect(fm.fileExists(atPath: sampleFolder.path))
+
+        // 3. Apple Archive (LZFSE) on single file + extract verification
+        let aaFileResult = try await DiskCompressionEngine.compress(
+            itemAt: singleFile,
+            settings: DiskCompressionSettings(method: .appleArchiveLZFSE, postAction: .keepOriginal),
+            homeDirectory: fakeHome,
+            trashRoot: fakeTrash,
+            ledgerURL: fakeLedger
+        )
+        #expect(aaFileResult.archiveURL.pathExtension == "aar")
+        #expect(aaFileResult.archiveBytes > 0)
+        let extractDir = root.appendingPathComponent("ExtractedFile", isDirectory: true)
+        try fm.createDirectory(at: extractDir, withIntermediateDirectories: true)
+        let extractFile = try await SubprocessRunner.runAsync(
+            executable: URL(fileURLWithPath: "/usr/bin/aa"),
+            arguments: ["extract", "-i", aaFileResult.archiveURL.path, "-d", extractDir.path]
+        )
+        #expect(extractFile.succeeded)
+        #expect(fm.fileExists(atPath: extractDir.appendingPathComponent("notes.txt").path))
+
+        // 4. Apple Archive (LZFSE) on folder + extract verification
+        let aaDirResult = try await DiskCompressionEngine.compress(
+            itemAt: sampleFolder,
+            settings: DiskCompressionSettings(method: .appleArchiveLZFSE, postAction: .keepOriginal),
+            homeDirectory: fakeHome,
+            trashRoot: fakeTrash,
+            ledgerURL: fakeLedger
+        )
+        #expect(aaDirResult.archiveBytes > 0)
+        let extractFolder = root.appendingPathComponent("ExtractedFolder", isDirectory: true)
+        try fm.createDirectory(at: extractFolder, withIntermediateDirectories: true)
+        let extractDirRun = try await SubprocessRunner.runAsync(
+            executable: URL(fileURLWithPath: "/usr/bin/aa"),
+            arguments: ["extract", "-i", aaDirResult.archiveURL.path, "-d", extractFolder.path]
+        )
+        #expect(extractDirRun.succeeded)
+        #expect(fm.fileExists(atPath: extractFolder.appendingPathComponent("SampleFolder/a.txt").path))
+
+        // 5. Tar + Gzip with trashOriginal into temp trash + ledger
+        let tarResult = try await DiskCompressionEngine.compress(
+            itemAt: singleFile,
+            settings: DiskCompressionSettings(method: .tarGZ, postAction: .trashOriginal),
+            homeDirectory: fakeHome,
+            trashRoot: fakeTrash,
+            ledgerURL: fakeLedger
+        )
+        #expect(tarResult.archiveURL.lastPathComponent == "notes.txt.tar.gz")
+        #expect(tarResult.archiveBytes > 0)
+        #expect(tarResult.originalTrashed)
+        #expect(!fm.fileExists(atPath: singleFile.path))
+        #expect(fm.fileExists(atPath: fakeLedger.path))
+    }
 }
 
 private extension Data {

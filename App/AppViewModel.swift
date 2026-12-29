@@ -212,6 +212,27 @@ enum SidebarIconAction: String, CaseIterable, Identifiable {
     var id: String { rawValue }
 }
 
+enum LaunchServiceFilter: String, CaseIterable, Identifiable {
+    case all = "All"
+    case broken = "Broken"
+    case running = "Running Now"
+    case loginStartup = "Starts at Login"
+    case myAccount = "My Account"
+    case systemWide = "All Users & System"
+
+    var id: String { rawValue }
+}
+
+struct DiskCompressionTarget: Identifiable {
+    let id: String
+    let url: URL
+    let name: String
+    let sizeBytes: Int64
+    let isDirectory: Bool
+    let canTrashOriginal: Bool
+    let forcedPostAction: DiskCompressionPostAction?
+}
+
 enum SettingsTab: String, Hashable {
     case general
     case aiAdvisor
@@ -241,6 +262,7 @@ final class AppViewModel {
     @ObservationIgnored private let aiAdvisorFallbackProviderKey = "macintize.aiAdvisorFallbackProvider"
     @ObservationIgnored private let aiAdvisorAutoFallbackKey = "macintize.aiAdvisorAutoFallback"
     @ObservationIgnored private let textSizeStepKey = "macintize.textSizeStep"
+    @ObservationIgnored private let diskCompressionSettingsKey = "macintize.diskCompressionSettings"
 
     var selectedSection: SidebarSection = .statistics
     var selectedSettingsTab: SettingsTab = .general
@@ -371,7 +393,11 @@ final class AppViewModel {
     // Launch services
     var launchServices: [LaunchServiceItem] = []
     var showBrokenServicesOnly = false
+    var launchServiceFilter: LaunchServiceFilter = .all
+    var launchServiceSearchText = ""
+    var selectedLaunchServiceID: String?
     var isScanningServices = false
+    var isUpdatingLaunchService = false
 
     // Installer receipts
     var receipts: [PackageReceipt] = []
@@ -406,6 +432,17 @@ final class AppViewModel {
     var selectedDiskItems: [String: Int64] = [:]
     var isScanningDiskSpace = false
     var diskScanProgress: DiskScanProgress?
+    var diskCompressionSettings: DiskCompressionSettings = {
+        if let data = UserDefaults.standard.data(forKey: "macintize.diskCompressionSettings"),
+           let decoded = try? JSONDecoder().decode(DiskCompressionSettings.self, from: data) {
+            return decoded
+        }
+        return DiskCompressionSettings()
+    }()
+    var pendingCompressionTarget: DiskCompressionTarget?
+    var showCompressionOptionsSheet = false
+    var isCompressingDiskItem = false
+    var compressionProgressText = ""
     @ObservationIgnored private var diskScanTask: Task<Void, Never>?
 
     // Undo history
@@ -720,7 +757,43 @@ final class AppViewModel {
     }
 
     var filteredLaunchServices: [LaunchServiceItem] {
-        showBrokenServicesOnly ? launchServices.filter(\.isExecutableMissing) : launchServices
+        var list = launchServices
+        switch launchServiceFilter {
+        case .all:
+            if showBrokenServicesOnly {
+                list = list.filter(\.isExecutableMissing)
+            }
+        case .broken:
+            list = list.filter(\.isExecutableMissing)
+        case .running:
+            list = list.filter { $0.isLoaded && !$0.isDisabled }
+        case .loginStartup:
+            list = list.filter(\.runAtLoad)
+        case .myAccount:
+            list = list.filter { $0.domain == .userAgent }
+        case .systemWide:
+            list = list.filter { $0.domain == .globalAgent || $0.domain == .globalDaemon }
+        }
+        let q = launchServiceSearchText.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        if !q.isEmpty {
+            list = list.filter { item in
+                item.friendlyName.lowercased().contains(q)
+                    || (item.vendorName?.lowercased().contains(q) ?? false)
+                    || item.label.lowercased().contains(q)
+                    || item.roleSummary.lowercased().contains(q)
+                    || (item.executablePath?.lowercased().contains(q) ?? false)
+                    || item.plistURL.path.lowercased().contains(q)
+            }
+        }
+        return list
+    }
+
+    var selectedLaunchService: LaunchServiceItem? {
+        let filtered = filteredLaunchServices
+        if let id = selectedLaunchServiceID, let match = filtered.first(where: { $0.id == id }) {
+            return match
+        }
+        return filtered.first
     }
 
     var filteredBrewPackages: [BrewPackage] {
@@ -1862,21 +1935,148 @@ final class AppViewModel {
     func scanLaunchServices() async {
         isScanningServices = true
         defer { isScanningServices = false }
-        launchServices = await LaunchServicesEngine.scan()
+        let items = await LaunchServicesEngine.scan()
+        launchServices = items
+        if let selectedID = selectedLaunchServiceID, !items.contains(where: { $0.id == selectedID }) {
+            selectedLaunchServiceID = items.first?.id
+        } else if selectedLaunchServiceID == nil {
+            selectedLaunchServiceID = items.first?.id
+        }
+    }
+
+    func toggleLaunchServiceEnabled(_ item: LaunchServiceItem) async {
+        guard !isUpdatingLaunchService else { return }
+        isUpdatingLaunchService = true
+        defer { isUpdatingLaunchService = false }
+        let desiredEnabled = item.isDisabled
+        let outcome = await LaunchServicesEngine.setEnabled(desiredEnabled, for: item)
+        DiagnosticLogger.shared.action(category: "LaunchServices", outcome.message)
+        setStatus(outcome.message, isError: !outcome.succeeded, section: .launchServices)
+        await scanLaunchServices()
     }
 
     func removeLaunchService(_ item: LaunchServiceItem) async {
         let result = await LaunchServicesEngine.unloadAndTrash(item)
         reloadUndoLedger()
         if let batch = result.batch {
-            recordSavings(kind: .launchService, label: item.label, itemCount: batch.items.count, bytesSaved: batch.totalBytes)
+            recordSavings(kind: .launchService, label: item.friendlyName, itemCount: batch.items.count, bytesSaved: batch.totalBytes)
         }
         setStatus(
-            result.movedCount > 0 ? "Removed \(item.label)." : result.failedMessages.joined(separator: " "),
+            result.movedCount > 0 ? "Removed \(item.friendlyName)." : result.failedMessages.joined(separator: " "),
             isError: result.movedCount == 0,
             section: .launchServices
         )
         await scanLaunchServices()
+    }
+
+    // MARK: - Disk Space Built-In Compression
+
+    func setDiskCompressionSettings(_ settings: DiskCompressionSettings) {
+        let clamped = DiskCompressionSettings(
+            method: settings.method,
+            zipLevel: min(9, max(1, settings.zipLevel)),
+            postAction: settings.postAction,
+            alwaysUseWithoutPrompt: settings.alwaysUseWithoutPrompt
+        )
+        diskCompressionSettings = clamped
+        if let encoded = try? JSONEncoder().encode(clamped) {
+            UserDefaults.standard.set(encoded, forKey: diskCompressionSettingsKey)
+        }
+    }
+
+    func requestCompressDiskItem(
+        url: URL,
+        name: String,
+        sizeBytes: Int64,
+        isDirectory: Bool,
+        forcedPostAction: DiskCompressionPostAction? = nil
+    ) {
+        let canTrash = isDiskPathSelectable(url.path)
+        let target = DiskCompressionTarget(
+            id: url.path,
+            url: url,
+            name: name,
+            sizeBytes: sizeBytes,
+            isDirectory: isDirectory,
+            canTrashOriginal: canTrash,
+            forcedPostAction: forcedPostAction
+        )
+
+        if let forced = forcedPostAction {
+            var effective = diskCompressionSettings
+            effective.postAction = (forced == .trashOriginal && !canTrash) ? .keepOriginal : forced
+            Task { await executeDiskCompression(target: target, settings: effective) }
+            return
+        }
+
+        if diskCompressionSettings.alwaysUseWithoutPrompt {
+            var effective = diskCompressionSettings
+            if effective.postAction == .trashOriginal && !canTrash {
+                effective.postAction = .keepOriginal
+            }
+            Task { await executeDiskCompression(target: target, settings: effective) }
+            return
+        }
+
+        pendingCompressionTarget = target
+        showCompressionOptionsSheet = true
+    }
+
+    func executeDiskCompression(target: DiskCompressionTarget, settings: DiskCompressionSettings) async {
+        guard !isCompressingDiskItem else { return }
+        isCompressingDiskItem = true
+        compressionProgressText = "Compressing \(target.name) (\(settings.method.shortBadge))…"
+        defer {
+            isCompressingDiskItem = false
+            compressionProgressText = ""
+        }
+
+        var effective = settings
+        if effective.postAction == .trashOriginal && !target.canTrashOriginal {
+            effective.postAction = .keepOriginal
+        }
+
+        do {
+            let result = try await DiskCompressionEngine.compress(itemAt: target.url, settings: effective)
+            if result.originalTrashed {
+                reloadUndoLedger()
+                selectedDiskItems.removeValue(forKey: target.url.path)
+                if result.bytesSaved > 0 {
+                    recordSavings(
+                        kind: .diskVisualizer,
+                        label: "Compressed \(target.name)",
+                        itemCount: 1,
+                        bytesSaved: result.bytesSaved
+                    )
+                }
+            }
+
+            let archiveSize = Formatting.byteString(result.archiveBytes)
+            let originalSize = Formatting.byteString(result.originalBytes)
+            let ratioText: String
+            if result.compressionRatioPercent > 0 {
+                ratioText = "\(result.compressionRatioPercent)% smaller"
+            } else if result.compressionRatioPercent < 0 {
+                ratioText = "\(abs(result.compressionRatioPercent))% larger"
+            } else {
+                ratioText = "same size"
+            }
+
+            var message: String
+            if result.originalTrashed {
+                message = "Created \(result.archiveURL.lastPathComponent) (\(archiveSize), \(ratioText)) and moved original to Trash."
+            } else {
+                message = "Created \(result.archiveURL.lastPathComponent) (\(archiveSize) vs \(originalSize) original, \(ratioText))."
+            }
+            if let note = result.trashFailureMessage, !note.isEmpty {
+                message += " \(note)"
+            }
+            DiagnosticLogger.shared.action(category: "DiskCompression", message)
+            setStatus(message, isError: false, section: .diskSpace)
+        } catch {
+            DiagnosticLogger.shared.error(category: "DiskCompression", error.localizedDescription)
+            setStatus(error.localizedDescription, isError: true, section: .diskSpace)
+        }
     }
 
     func scanReceipts() async {

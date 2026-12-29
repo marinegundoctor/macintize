@@ -78,7 +78,8 @@ private let allHelpTopics: [HelpTopic] = [
         summary: "Explore storage visually with interactive Sunburst rings, a cushion-shaded Squarified Treemap, and Top 50 largest files.",
         sections: [
             ("Interactive Views", "Switch between Sunburst, Treemap, and Top 50 Files. Click folders to drill down, use the breadcrumb bar or ↑ button to go back up, and toggle By File Type / By Folder colors."),
-            ("Top 50 File Inspector", "The right-hand pane shows native file icons, full paths, modified dates, Show in Treemap / Sunburst jump buttons, Quick Look, Reveal in Finder, Ask AI Advisor, and Storage by File Type filters."),
+            ("Built-In File & Folder Compression", "Right-click any file or folder (or click Compress… in the Top 50 Inspector) to archive it using Apple's built-in tools: ZIP (ditto or custom level 1–9), Apple Archive (LZFSE, LZMA, LZ4), or Tar (XZ, Gzip). Choose Keep Original or Move Original to Trash (only after verifying the archive is non-empty), or check \"Always use these settings\" (changeable in Settings → General)."),
+            ("Top 50 File Inspector", "The right-hand pane shows native file icons, full paths, modified dates, Show in Treemap / Sunburst jump buttons, Quick Look, Reveal in Finder, Ask AI Advisor, Compress…, and Storage by File Type filters."),
             ("Safety Policy", "Personal roots like ~/Downloads, ~/.ssh, Keychains, Mail, Messages, and Photos stay strictly protected. Individual user-selected files inside ~/Downloads or ~/Desktop can be staged for Trash from the visualizer.")
         ]
     ),
@@ -114,7 +115,7 @@ private let allHelpTopics: [HelpTopic] = [
         summary: "Clean leftovers from uninstalled apps and manage macOS background services, installer receipts, and Homebrew.",
         sections: [
             ("Orphaned Files (⌘5)", "Scans user Library folders against your complete installed app inventory (including system apps and embedded helpers). Includes Select All / Select None."),
-            ("Launch Services (⌘8)", "Lists User Agents, Global Agents, and Global Daemons. Toggle Missing target only to isolate broken plists left by deleted apps."),
+            ("Launch Services (⌘8)", "Split-pane Background Services inspector showing friendly app/vendor names, real app icons, plain-English role summaries, scopes (My Account, All Users, System-Wide), Pause/Resume for your own agents, broken-target filtering, and collapsible Technical Details."),
             ("Installer Receipts (⌘9)", "Reads /private/var/db/receipts via pkgutil. Forgetting a receipt removes its database record without deleting installed files."),
             ("Homebrew Apps (⌘3)", "Split-pane inspector for formulae and casks showing disk usage, dependencies, what depends on each package, caveats, installed paths, Unused Deps (brew autoremove), detailed Cleanup space-saved feedback, optional Cask Zap uninstall, and a daily LaunchAgent.")
         ]

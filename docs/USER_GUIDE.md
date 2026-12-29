@@ -89,7 +89,16 @@ Open **Settings (`⌘,`) → General → Integrations** to toggle:
 | ![Disk Space Sunburst](images/disk-sunburst.png) | ![Disk Space Treemap](images/disk-treemap.png) |
 
 ### Top 50 Largest Files & File Inspector
-Switch to **Top 50 Files** for a dedicated inspector with native file icons, full paths, modified dates, **Show in Treemap / Sunburst** jump buttons, Quick Look, Reveal in Finder, **Ask AI Advisor**, and clickable **Storage by File Type** filter chips.
+Switch to **Top 50 Files** for a dedicated inspector with native file icons, full paths, modified dates, **Show in Treemap / Sunburst** jump buttons, Quick Look, Reveal in Finder, **Ask AI Advisor**, **Compress…**, and clickable **Storage by File Type** filter chips.
+
+### Built-In Compression Context Menu
+Right-click any file or folder in **Disk Space** (or click **Compress…** in the Top 50 Inspector) to create an archive using exclusively Apple's built-in tools:
+- **ZIP (macOS Native)** via `/usr/bin/ditto` (preserves macOS metadata and resource forks)
+- **ZIP (Custom Level 1–9)** via `/usr/bin/zip`
+- **Apple Archive (LZFSE / LZMA / LZ4)** via multi-threaded `/usr/bin/aa`
+- **Tar + XZ / Tar + Gzip** via `/usr/bin/tar`
+
+Choose **Keep Original** or **Move Original to Trash** (only runs after the archive finishes and is verified non-empty, and logs net space reclaimed to Summary & Undo History). Check **"Always use these settings"** to skip the options popup on future runs, or adjust defaults anytime in **Settings (`⌘,`) → General → File Compression**.
 
 ![Top 50 Largest Files and File Inspector](images/disk-largest-files.png)
 
@@ -125,7 +134,7 @@ Click **`ⓘ`** on any row for details, or click **`Subfolders`** to inspect ent
 ## Orphaned Files, Launch Services, Receipts & Homebrew
 
 - **Orphaned Files (`⌘5`):** Checks user `Library` folders against your complete installed app inventory. Includes **Select All** / **Select None** and **Ask AI**.
-- **Launch Services (`⌘8`):** Lists User Agents, Global Agents, and Global Daemons. Use **Missing target only** to isolate broken plists left by deleted apps.
+- **Launch Services (`⌘8`):** Split-pane **Background Services** inspector with friendly app/vendor names, real app icons, plain-English role summaries, scope badges (`My Account`, `All Users`, `System-Wide`), **Pause / Resume** for user agents, broken-target filtering, **Ask AI**, and collapsible **Technical Details**.
 - **Installer Receipts (`⌘9`):** Uses documented `/usr/sbin/pkgutil` to inspect `.pkg` file lists and forget stale receipts.
 - **Homebrew Apps (`⌘3`):** Split-pane inspector for formulae and casks with dependencies, caveats, Unused Deps (`brew autoremove`), detailed Cleanup feedback, Cask Zap uninstall, and an optional daily auto-update LaunchAgent.
 
