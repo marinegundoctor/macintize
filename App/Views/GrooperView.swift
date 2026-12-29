@@ -98,16 +98,34 @@ struct GrooperView: View {
     @Environment(\.appTypography) private var type
 
     @State private var confirmation: GrooperPendingConfirmation?
+    @State private var blockedBrowserAlert: ChromiumBrowserKind?
     @State private var editingBookmark: GrooperBookmarkItem?
     @State private var editBookmarkName = ""
     @State private var editBookmarkURL = ""
     @State private var showMoveBookmarksSheet = false
     @State private var moveDestinationFolderID = ""
 
-    private var canEditSelectedProfile: Bool {
-        guard let profile = model.selectedGrooperProfile else { return false }
-        if profile.browser == .custom { return !model.isMutatingGrooper }
-        return !profile.isBrowserRunning && !model.isMutatingGrooper
+    private var isSelectedBrowserRunning: Bool {
+        guard let profile = model.selectedGrooperProfile, profile.browser != .custom else { return false }
+        return profile.isBrowserRunning
+    }
+
+    private func runIfBrowserClosed(for browser: ChromiumBrowserKind, action: () -> Void) {
+        if browser == .custom {
+            action()
+            return
+        }
+        let stillRunning = model.refreshGrooperRunningState(for: browser)
+        if stillRunning {
+            blockedBrowserAlert = browser
+        } else {
+            action()
+        }
+    }
+
+    private func runIfSelectedBrowserClosed(action: () -> Void) {
+        guard let profile = model.selectedGrooperProfile else { return }
+        runIfBrowserClosed(for: profile.browser, action: action)
     }
 
     var body: some View {
@@ -166,7 +184,35 @@ struct GrooperView: View {
             if model.grooperProfiles.isEmpty {
                 await model.refreshGrooperProfiles()
             } else {
+                model.refreshGrooperRunningState()
                 await model.loadSelectedGrooperProfileData()
+            }
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didLaunchApplicationNotification)) { _ in
+            model.refreshGrooperRunningState()
+        }
+        .onReceive(NSWorkspace.shared.notificationCenter.publisher(for: NSWorkspace.didTerminateApplicationNotification)) { _ in
+            model.refreshGrooperRunningState()
+        }
+        .alert(
+            blockedBrowserAlert.map { "\($0.displayName) Is Currently Running" } ?? "Browser Running",
+            isPresented: Binding(
+                get: { blockedBrowserAlert != nil },
+                set: { if !$0 { blockedBrowserAlert = nil } }
+            )
+        ) {
+            if let browser = blockedBrowserAlert {
+                Button("Quit \(browser.displayName)") {
+                    blockedBrowserAlert = nil
+                    Task { await model.quitSelectedGrooperBrowser(browser) }
+                }
+            }
+            Button("Cancel", role: .cancel) {
+                blockedBrowserAlert = nil
+            }
+        } message: {
+            if let browser = blockedBrowserAlert {
+                Text("Grooper cannot safely edit Saved Tab Groups, Bookmarks, or restore backups while \(browser.displayName) is open because Chromium locks Sync Data/LevelDB and caches data in memory.\n\nQuit \(browser.displayName) first, then try again.")
             }
         }
         .confirmationDialog(
@@ -225,11 +271,13 @@ struct GrooperView: View {
                 if let profile = model.selectedGrooperProfile {
                     if profile.browser == .custom {
                         BadgePill(text: "Custom Folder", tint: .blue)
+                    } else if !profile.isBrowserInstalled {
+                        BadgePill(text: "App Not Installed · Leftover Data", tint: .secondary)
                     } else if profile.isBrowserRunning {
                         HStack(spacing: 6) {
                             BadgePill(text: "\(profile.browser.displayName) Running · Read-Only", tint: .orange)
                             Button("Quit \(profile.browser.displayName)") {
-                                Task { await model.quitSelectedGrooperBrowser() }
+                                Task { await model.quitSelectedGrooperBrowser(profile.browser) }
                             }
                             .controlSize(.small)
                             .buttonStyle(.bordered)
@@ -240,6 +288,18 @@ struct GrooperView: View {
                 }
 
                 Spacer()
+
+                if model.hiddenUninstalledGrooperProfileCount > 0 || model.showUninstalledGrooperProfiles {
+                    Toggle("Uninstalled leftovers (\(model.hiddenUninstalledGrooperProfileCount))", isOn: Binding(
+                        get: { model.showUninstalledGrooperProfiles },
+                        set: { show in
+                            model.showUninstalledGrooperProfiles = show
+                            Task { await model.refreshGrooperProfiles() }
+                        }
+                    ))
+                    .font(type.footnote)
+                    .help("Show leftover profile folders from Chromium browsers that are no longer installed on this Mac.")
+                }
 
                 if model.isMutatingGrooper {
                     HStack(spacing: 6) {
@@ -479,17 +539,21 @@ struct GrooperView: View {
                 HStack(spacing: 6) {
                     Menu("Dedupe Within…") {
                         Button("Selected Groups (\(selectedIntraCount) extra tabs)") {
-                            confirmation = .dedupeIntra(scoped: true, count: selectedIntraCount)
+                            runIfSelectedBrowserClosed {
+                                confirmation = .dedupeIntra(scoped: true, count: selectedIntraCount)
+                            }
                         }
                         .disabled(model.selectedGrooperGroupIDs.isEmpty || selectedIntraCount == 0)
 
                         Button("All Groups (\(allIntraCount) extra tabs)") {
-                            confirmation = .dedupeIntra(scoped: false, count: allIntraCount)
+                            runIfSelectedBrowserClosed {
+                                confirmation = .dedupeIntra(scoped: false, count: allIntraCount)
+                            }
                         }
                         .disabled(allIntraCount == 0)
                     }
                     .controlSize(.small)
-                    .disabled(!canEditSelectedProfile)
+                    .disabled(model.isMutatingGrooper)
                     .help("Removes duplicate URLs inside the same group while keeping cross-group tabs untouched.")
 
                     Menu("Dedupe Across…") {
@@ -500,33 +564,43 @@ struct GrooperView: View {
                         }
                         Divider()
                         Button("Selected Groups Only (\(selectedCrossCount) extra tabs)") {
-                            confirmation = .dedupeCross(scoped: true, count: selectedCrossCount, strategy: model.grooperCrossGroupKeepStrategy)
+                            runIfSelectedBrowserClosed {
+                                confirmation = .dedupeCross(scoped: true, count: selectedCrossCount, strategy: model.grooperCrossGroupKeepStrategy)
+                            }
                         }
                         .disabled(model.selectedGrooperGroupIDs.count < 2 || selectedCrossCount == 0)
 
                         Button("All Groups (\(allCrossCount) extra tabs)") {
-                            confirmation = .dedupeCross(scoped: false, count: allCrossCount, strategy: model.grooperCrossGroupKeepStrategy)
+                            runIfSelectedBrowserClosed {
+                                confirmation = .dedupeCross(scoped: false, count: allCrossCount, strategy: model.grooperCrossGroupKeepStrategy)
+                            }
                         }
                         .disabled(allCrossCount == 0)
                     }
                     .controlSize(.small)
-                    .disabled(!canEditSelectedProfile)
+                    .disabled(model.isMutatingGrooper)
                     .help("Optionally removes tabs shared across multiple groups using your chosen keep strategy.")
 
                     Spacer()
 
-                    Button(role: .destructive) {
-                        let tabCount = model.grooperTabGroups
-                            .filter { model.selectedGrooperGroupIDs.contains($0.guid) }
-                            .reduce(0) { $0 + $1.tabs.count }
-                        confirmation = .deleteGroups(count: model.selectedGrooperGroupIDs.count, tabCount: tabCount)
+                    Button(role: isSelectedBrowserRunning ? nil : .destructive) {
+                        runIfSelectedBrowserClosed {
+                            let tabCount = model.grooperTabGroups
+                                .filter { model.selectedGrooperGroupIDs.contains($0.guid) }
+                                .reduce(0) { $0 + $1.tabs.count }
+                            confirmation = .deleteGroups(count: model.selectedGrooperGroupIDs.count, tabCount: tabCount)
+                        }
                     } label: {
-                        Label("Delete (\(model.selectedGrooperGroupIDs.count))", systemImage: "trash")
+                        Label(
+                            "Delete (\(model.selectedGrooperGroupIDs.count))",
+                            systemImage: isSelectedBrowserRunning ? "lock.fill" : "trash"
+                        )
                     }
                     .buttonStyle(.borderedProminent)
-                    .tint(.red)
+                    .tint(isSelectedBrowserRunning ? .orange : .red)
                     .controlSize(.small)
-                    .disabled(!canEditSelectedProfile || model.selectedGrooperGroupIDs.isEmpty)
+                    .disabled(model.isMutatingGrooper || model.selectedGrooperGroupIDs.isEmpty)
+                    .help(isSelectedBrowserRunning ? "Browser is running — click for details" : "Delete selected saved tab groups (creates automatic backup first)")
                 }
             }
             .padding(10)
@@ -612,15 +686,21 @@ struct GrooperView: View {
 
                         Spacer()
 
-                        Button(role: .destructive) {
-                            confirmation = .deleteTabs(count: model.selectedGrooperTabIDs.count)
+                        Button(role: isSelectedBrowserRunning ? nil : .destructive) {
+                            runIfSelectedBrowserClosed {
+                                confirmation = .deleteTabs(count: model.selectedGrooperTabIDs.count)
+                            }
                         } label: {
-                            Label("Delete Selected Tabs (\(model.selectedGrooperTabIDs.count))", systemImage: "trash")
+                            Label(
+                                "Delete Selected Tabs (\(model.selectedGrooperTabIDs.count))",
+                                systemImage: isSelectedBrowserRunning ? "lock.fill" : "trash"
+                            )
                         }
                         .buttonStyle(.borderedProminent)
-                        .tint(.red)
+                        .tint(isSelectedBrowserRunning ? .orange : .red)
                         .controlSize(.small)
-                        .disabled(!canEditSelectedProfile || model.selectedGrooperTabIDs.isEmpty)
+                        .disabled(model.isMutatingGrooper || model.selectedGrooperTabIDs.isEmpty)
+                        .help(isSelectedBrowserRunning ? "Browser is running — click for details" : "Delete selected tabs (creates automatic backup first)")
                     }
                 }
                 .padding(12)
@@ -895,13 +975,15 @@ struct GrooperView: View {
                                     Spacer()
 
                                     Button("Edit") {
-                                        editingBookmark = item
-                                        editBookmarkName = item.name
-                                        editBookmarkURL = item.url ?? ""
+                                        runIfSelectedBrowserClosed {
+                                            editingBookmark = item
+                                            editBookmarkName = item.name
+                                            editBookmarkURL = item.url ?? ""
+                                        }
                                     }
                                     .buttonStyle(.borderless)
                                     .controlSize(.small)
-                                    .disabled(!canEditSelectedProfile)
+                                    .disabled(model.isMutatingGrooper)
 
                                     if let urlStr = item.url, let url = URL(string: urlStr), url.scheme?.hasPrefix("http") == true {
                                         Button {
@@ -923,31 +1005,41 @@ struct GrooperView: View {
 
                         HStack(spacing: 8) {
                             Button("Move Selected…") {
-                                moveDestinationFolderID = snap.folders.first?.id ?? ""
-                                showMoveBookmarksSheet = true
+                                runIfSelectedBrowserClosed {
+                                    moveDestinationFolderID = snap.folders.first?.id ?? ""
+                                    showMoveBookmarksSheet = true
+                                }
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .disabled(!canEditSelectedProfile || model.selectedGrooperBookmarkIDs.isEmpty || snap.folders.isEmpty)
+                            .disabled(model.isMutatingGrooper || model.selectedGrooperBookmarkIDs.isEmpty || snap.folders.isEmpty)
 
                             Button("Remove Empty Folders (\(snap.emptyFolderIDs.count))") {
-                                confirmation = .removeEmptyFolders(count: snap.emptyFolderIDs.count)
+                                runIfSelectedBrowserClosed {
+                                    confirmation = .removeEmptyFolders(count: snap.emptyFolderIDs.count)
+                                }
                             }
                             .buttonStyle(.bordered)
                             .controlSize(.small)
-                            .disabled(!canEditSelectedProfile || snap.emptyFolderIDs.isEmpty)
+                            .disabled(model.isMutatingGrooper || snap.emptyFolderIDs.isEmpty)
 
                             Spacer()
 
-                            Button(role: .destructive) {
-                                confirmation = .deleteBookmarks(count: model.selectedGrooperBookmarkIDs.count)
+                            Button(role: isSelectedBrowserRunning ? nil : .destructive) {
+                                runIfSelectedBrowserClosed {
+                                    confirmation = .deleteBookmarks(count: model.selectedGrooperBookmarkIDs.count)
+                                }
                             } label: {
-                                Label("Delete (\(model.selectedGrooperBookmarkIDs.count))", systemImage: "trash")
+                                Label(
+                                    "Delete (\(model.selectedGrooperBookmarkIDs.count))",
+                                    systemImage: isSelectedBrowserRunning ? "lock.fill" : "trash"
+                                )
                             }
                             .buttonStyle(.borderedProminent)
-                            .tint(.red)
+                            .tint(isSelectedBrowserRunning ? .orange : .red)
                             .controlSize(.small)
-                            .disabled(!canEditSelectedProfile || model.selectedGrooperBookmarkIDs.isEmpty)
+                            .disabled(model.isMutatingGrooper || model.selectedGrooperBookmarkIDs.isEmpty)
+                            .help(isSelectedBrowserRunning ? "Browser is running — click for details" : "Delete selected bookmarks (creates automatic backup first)")
                         }
                         .padding(10)
                         .background(Color.primary.opacity(0.02))
@@ -1019,23 +1111,29 @@ struct GrooperView: View {
                         Menu("Restore") {
                             if record.includesTabGroups && record.includesBookmarks {
                                 Button("Restore Both") {
-                                    confirmation = .restoreBackup(record: record, scope: .both)
+                                    runIfBrowserClosed(for: record.browser) {
+                                        confirmation = .restoreBackup(record: record, scope: .both)
+                                    }
                                 }
                             }
                             if record.includesTabGroups {
                                 Button("Restore Tab Groups Only") {
-                                    confirmation = .restoreBackup(record: record, scope: .tabGroupsOnly)
+                                    runIfBrowserClosed(for: record.browser) {
+                                        confirmation = .restoreBackup(record: record, scope: .tabGroupsOnly)
+                                    }
                                 }
                             }
                             if record.includesBookmarks {
                                 Button("Restore Bookmarks Only") {
-                                    confirmation = .restoreBackup(record: record, scope: .bookmarksOnly)
+                                    runIfBrowserClosed(for: record.browser) {
+                                        confirmation = .restoreBackup(record: record, scope: .bookmarksOnly)
+                                    }
                                 }
                             }
                         }
                         .controlSize(.small)
-                        .disabled(isRunning || model.isMutatingGrooper)
-                        .help(isRunning ? "Quit \(record.browserName) before restoring." : "Restore this snapshot (creates a safety backup first)")
+                        .disabled(model.isMutatingGrooper)
+                        .help(isRunning ? "\(record.browserName) is running — click an option for details" : "Restore this snapshot (creates a safety backup first)")
 
                         Button {
                             NSWorkspace.shared.activateFileViewerSelecting([URL(fileURLWithPath: record.backupDirectoryPath)])

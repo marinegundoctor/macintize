@@ -133,10 +133,10 @@ Click **`ⓘ`** on any row for details, or click **`Subfolders`** to inspect ent
 
 ## Orphaned Files, Launch Services, Receipts & Homebrew
 
-- **Orphaned Files (`⌘5`):** Checks user `Library` folders against your complete installed app inventory. Includes **Select All** / **Select None** and **Ask AI**.
+- **Orphaned Files (`⌘5`):** Checks user `Library` folders against your complete installed app inventory (including modern TLDs like `company.*` and `ai.*`). Toggle **Deep scan (named folders)** to also surface plain app-named folders left behind by apps dragged to Trash (marked **Named Folder · Verify**). Includes **Select All** / **Select None** and **Ask AI**.
 - **Launch Services (`⌘8`):** Split-pane **Background Services** inspector with friendly app/vendor names, real app icons, plain-English role summaries, scope badges (`My Account`, `All Users`, `System-Wide`), **Pause / Resume** for user agents, broken-target filtering, **Ask AI**, and collapsible **Technical Details**.
-- **Grooper (`⌥⌘G`, Beta):** Toggleable Chromium browser manager (disable anytime in **Settings → General → Grooper**):
-  - **Saved Tab Groups (LevelDB):** Reads `Sync Data/LevelDB` safely even while the browser is running; quits politely and creates a timestamped backup before every edit. Supports bulk group/tab deletion, duplicate group clustering, within-group dedupe, and optional scoped cross-group dedupe (`Keep in Newest / Oldest / Largest Group`), writing proper Chrome Sync tombstones.
+- **Grooper (`⌥⌘G`):** Toggleable Chromium browser manager (disable anytime in **Settings → General → Grooper**):
+  - **Saved Tab Groups (LevelDB):** Reads `Sync Data/LevelDB` safely even while the browser is running; tracks browser launch/quit state in real time, re-checks before every action with a friendly **Quit** prompt if open, and creates a timestamped backup before every edit. Supports bulk group/tab deletion, duplicate group clustering, within-group dedupe, and optional scoped cross-group dedupe (`Keep in Newest / Oldest / Largest Group`), writing proper Chrome Sync tombstones. Hides leftover folders from uninstalled browsers by default (toggleable when present).
   - **Bookmarks:** Browse folders, detect duplicate URLs and empty folders, edit titles/URLs, move bookmarks across folders, and bulk-delete with automatic Chromium MD5 checksum updates.
   - **Backups & Restore:** Restore **Tab Groups Only**, **Bookmarks Only**, or **Both** anytime (a pre-restore safety snapshot is always created first).
 - **Installer Receipts (`⌘9`):** Uses documented `/usr/sbin/pkgutil` to inspect `.pkg` file lists and forget stale receipts.

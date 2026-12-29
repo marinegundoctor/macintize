@@ -18,7 +18,7 @@ struct WhatsNewSheet: View {
                         .font(.system(size: round(20 * model.typography.step.scale), weight: .semibold))
                         .lineLimit(2)
                         .fixedSize(horizontal: false, vertical: true)
-                    Text("Beta Pre-Release: Introducing Grooper — Browser Tab Groups & Bookmarks Manager")
+                    Text("Grooper — Browser Tab Groups & Bookmarks Manager + Deep Orphan Scan")
                         .font(type.subtitle)
                         .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         .fixedSize(horizontal: false, vertical: true)
@@ -33,8 +33,8 @@ struct WhatsNewSheet: View {
                     highlightRow(
                         icon: "square.stack.3d.up.fill",
                         color: .blue,
-                        title: "Grooper: Saved Tab Groups (LevelDB) Manager (Beta)",
-                        description: "Bulk-inspect, search, filter, and delete Chromium Saved Tab Groups directly from Sync Data/LevelDB across Chrome, Brave, Edge, Arc, Comet, Vivaldi, and Chromium—writing proper Chrome Sync tombstones so deletions propagate cleanly."
+                        title: "Grooper: Saved Tab Groups (LevelDB) Manager",
+                        description: "Bulk-inspect, search, filter, and delete Chromium Saved Tab Groups directly from Sync Data/LevelDB across Chrome, Brave, Edge, Arc, Comet, Vivaldi, and Chromium—writing proper Chrome Sync tombstones, with live browser-state tracking and smart Quit alerts."
                     )
                     highlightRow(
                         icon: "doc.on.doc.fill",
@@ -45,14 +45,14 @@ struct WhatsNewSheet: View {
                     highlightRow(
                         icon: "bookmark.fill",
                         color: .orange,
-                        title: "Enhanced Bookmarks Manager",
-                        description: "Browse folders, filter duplicate URLs and empty folders, edit titles/URLs, move bookmarks between folders, and bulk-delete—automatically recomputing Chromium's Bookmarks MD5 checksum."
+                        title: "Enhanced Bookmarks & Automatic Backups",
+                        description: "Browse folders, filter duplicate URLs and empty folders, edit titles/URLs, move bookmarks, and bulk-delete with Chromium MD5 checksum updates. Every edit takes an automatic timestamped backup with 1-click Restore."
                     )
                     highlightRow(
-                        icon: "archivebox.fill",
+                        icon: "sparkles.magnifyingglass",
                         color: .teal,
-                        title: "Automatic Backups, 1-Click Restore & Sidebar Toggle",
-                        description: "Grooper requires the target browser to be closed before writing (with a polite Quit button), always saves a timestamped snapshot first, lets you restore Tab Groups, Bookmarks, or Both anytime, and can be toggled off in Settings → General."
+                        title: "Expanded Orphan Scan & Deep Named-Folder Mode",
+                        description: "Standard orphan detection now catches modern reverse-DNS TLDs like company.* and ai.*, and an opt-in Deep scan toggle finds leftover plain app-named folders (e.g., dragged-to-Trash browser folders) flagged 'Named Folder · Verify'."
                     )
                 }
                 .padding(.vertical, 2)

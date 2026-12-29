@@ -403,6 +403,7 @@ final class AppViewModel {
     var orphans: [OrphanItem] = []
     var selectedOrphanIDs: Set<String> = []
     var isScanningOrphans = false
+    var deepOrphanScan = false
 
     // Thinner
     var thinnerReports: [String: ThinningReport] = [:]
@@ -516,6 +517,8 @@ final class AppViewModel {
     var selectedGrooperBookmarkIDs: Set<String> = []
     var grooperBackups: [GrooperBackupRecord] = []
     var showAllGrooperBackups = false
+    var showUninstalledGrooperProfiles = false
+    var hiddenUninstalledGrooperProfileCount = 0
 
     var visibleSidebarSections: [SidebarSection] {
         showGrooperTab ? SidebarSection.allCases : SidebarSection.allCases.filter { $0 != .grooper }
@@ -1636,10 +1639,11 @@ final class AppViewModel {
     func scanOrphans() async {
         isScanningOrphans = true
         defer { isScanningOrphans = false }
-        orphans = await OrphanScanner.scanOrphans()
-        DiagnosticLogger.shared.info(category: "Orphans", "Found \(orphans.count) orphaned Library item(s).")
+        let includeNamed = deepOrphanScan
+        orphans = await OrphanScanner.scanOrphans(includeNamedFolders: includeNamed)
+        DiagnosticLogger.shared.info(category: "Orphans", "Found \(orphans.count) orphaned Library item(s) (deep=\(includeNamed)).")
         selectedOrphanIDs = []
-        setStatus("Found \(orphans.count) orphaned item(s).", section: .orphans)
+        setStatus("Found \(orphans.count) orphaned item(s)\(includeNamed ? " (deep scan)" : "").", section: .orphans)
     }
 
     func trashSelectedOrphans() async {
@@ -2551,9 +2555,35 @@ final class AppViewModel {
         return list
     }
 
+    @discardableResult
+    func refreshGrooperRunningState(for browser: ChromiumBrowserKind? = nil) -> Bool {
+        var runningByBrowser: [ChromiumBrowserKind: Bool] = [:]
+        for idx in grooperProfiles.indices {
+            let kind = grooperProfiles[idx].browser
+            if kind == .custom {
+                grooperProfiles[idx].isBrowserRunning = false
+                continue
+            }
+            let running = runningByBrowser[kind] ?? GrooperEngine.isBrowserRunning(kind)
+            runningByBrowser[kind] = running
+            if grooperProfiles[idx].isBrowserRunning != running {
+                grooperProfiles[idx].isBrowserRunning = running
+            }
+        }
+        if let target = browser {
+            guard target != .custom else { return false }
+            return runningByBrowser[target] ?? GrooperEngine.isBrowserRunning(target)
+        }
+        guard let selected = selectedGrooperProfile, selected.browser != .custom else { return false }
+        return runningByBrowser[selected.browser] ?? GrooperEngine.isBrowserRunning(selected.browser)
+    }
+
     func refreshGrooperProfiles() async {
-        let discovered = GrooperEngine.discoverProfiles()
-        var merged = discovered
+        let allDiscovered = GrooperEngine.discoverProfiles(includeUninstalled: true)
+        hiddenUninstalledGrooperProfileCount = allDiscovered.filter { !$0.isBrowserInstalled }.count
+        var merged = showUninstalledGrooperProfiles
+            ? allDiscovered
+            : allDiscovered.filter(\.isBrowserInstalled)
         for custom in customGrooperProfiles where !merged.contains(where: { $0.id == custom.id }) {
             merged.append(custom)
         }
@@ -2665,15 +2695,16 @@ final class AppViewModel {
         }
     }
 
-    func quitSelectedGrooperBrowser() async {
-        guard let profile = selectedGrooperProfile else { return }
-        let stopped = await GrooperEngine.quitBrowser(profile.browser)
+    func quitSelectedGrooperBrowser(_ browserOverride: ChromiumBrowserKind? = nil) async {
+        let targetBrowser = browserOverride ?? selectedGrooperProfile?.browser
+        guard let browser = targetBrowser, browser != .custom else { return }
+        let stopped = await GrooperEngine.quitBrowser(browser)
         if stopped {
-            setStatus("\(profile.browser.displayName) closed cleanly. Ready to edit.", section: .grooper)
+            setStatus("\(browser.displayName) closed cleanly. Ready to edit.", section: .grooper)
         } else {
-            setStatus("Please finish closing \(profile.browser.displayName) manually before editing.", isError: true, section: .grooper)
+            setStatus("Please finish closing \(browser.displayName) manually before editing.", isError: true, section: .grooper)
         }
-        await loadSelectedGrooperProfileData()
+        refreshGrooperRunningState(for: browser)
     }
 
     func createManualGrooperBackup() async {

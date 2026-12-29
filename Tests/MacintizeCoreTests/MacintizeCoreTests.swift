@@ -1348,11 +1348,81 @@ struct DiagnosticsAndV31UpdatesTests {
 
     @Test("Grooper discoverProfiles runs cleanly on host macOS")
     func grooperDiscoverProfilesLive() {
-        let profiles = GrooperEngine.discoverProfiles()
+        let profiles = GrooperEngine.discoverProfiles(includeUninstalled: false)
         // Never assert personal profile counts; just verify non-crashing discovery and valid paths.
         for prof in profiles {
             #expect(prof.hasLevelDB || prof.hasBookmarks)
+            #expect(prof.isBrowserInstalled)
             #expect(!prof.browser.displayName.isEmpty)
+        }
+    }
+
+    @Test("OrphanScanner recognizes expanded TLDs and opt-in deep named folders")
+    func orphanScannerExpandedTLDsAndDeepScan() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-deep-orphan-\(UUID().uuidString)", isDirectory: true)
+        let fakeHome = root.appendingPathComponent("Home", isDirectory: true)
+        let appSupport = fakeHome.appendingPathComponent("Library/Application Support", isDirectory: true)
+        let caches = fakeHome.appendingPathComponent("Library/Caches", isDirectory: true)
+        let prefs = fakeHome.appendingPathComponent("Library/Preferences", isDirectory: true)
+        try fm.createDirectory(at: appSupport.appendingPathComponent("Arc"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: appSupport.appendingPathComponent("BraveSoftware"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: appSupport.appendingPathComponent("CrashReporter"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: caches.appendingPathComponent("company.thebrowser.Browser"), withIntermediateDirectories: true)
+        try fm.createDirectory(at: prefs, withIntermediateDirectories: true)
+        try Data().write(to: prefs.appendingPathComponent("ai.perplexity.oldtool.plist"))
+        defer { try? fm.removeItem(at: root) }
+
+        let installedIDs: Set<String> = ["com.brave.browser"]
+        let installedNames: Set<String> = ["brave browser"]
+        let locs: [(URL, ArtifactCategory)] = [
+            (appSupport, .appSupport),
+            (caches, .cache),
+            (prefs, .preferences)
+        ]
+
+        // Standard scan catches expanded TLDs (`company.*`, `ai.*`) but skips plain named folders.
+        let standard = OrphanScanner.scanOrphans(
+            installedBundleIDs: installedIDs,
+            installedAppNames: installedNames,
+            searchLocations: locs,
+            homeDirectory: fakeHome,
+            includeNamedFolders: false
+        )
+        let stdIDs = Set(standard.map { $0.inferredIdentifier.lowercased() })
+        #expect(stdIDs == ["company.thebrowser.browser", "ai.perplexity.oldtool"])
+
+        // Deep scan also catches leftover plain named folder `Arc`, while keeping `BraveSoftware` and `CrashReporter` safe.
+        let deep = OrphanScanner.scanOrphans(
+            installedBundleIDs: installedIDs,
+            installedAppNames: installedNames,
+            searchLocations: locs,
+            homeDirectory: fakeHome,
+            includeNamedFolders: true
+        )
+        let deepIDs = Set(deep.map { $0.inferredIdentifier.lowercased() })
+        #expect(deepIDs == ["arc", "company.thebrowser.browser", "ai.perplexity.oldtool"])
+        let arcItem = try #require(deep.first { $0.inferredIdentifier == "Arc" })
+        #expect(arcItem.isNamedFolderMatch)
+    }
+
+    @Test("Grooper hides uninstalled browser leftover profiles unless includeUninstalled is true")
+    func grooperHidesUninstalledBrowserProfiles() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-grooper-uninst-\(UUID().uuidString)", isDirectory: true)
+        let fakeHome = root.appendingPathComponent("Home", isDirectory: true)
+        let arcLDB = fakeHome.appendingPathComponent("Library/Application Support/Arc/User Data/Default/Sync Data/LevelDB", isDirectory: true)
+        try fm.createDirectory(at: arcLDB, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+
+        // Only verify filtering if Arc is not actually installed on the host.
+        if !GrooperEngine.isBrowserInstalled(.arc, homeDirectory: fakeHome) {
+            let filtered = GrooperEngine.discoverProfiles(homeDirectory: fakeHome, includeUninstalled: false)
+            #expect(!filtered.contains { $0.browser == .arc })
+
+            let all = GrooperEngine.discoverProfiles(homeDirectory: fakeHome, includeUninstalled: true)
+            let arc = try #require(all.first { $0.browser == .arc })
+            #expect(!arc.isBrowserInstalled)
         }
     }
 }

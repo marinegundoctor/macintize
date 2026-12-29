@@ -17,8 +17,16 @@ struct OrphansView: View {
             SectionHeaderView(
                 title: "Orphaned Library Files",
                 subtitle: "Compares user Library folders against all installed system and user apps before listing leftovers.",
-                helpText: "Orphaned Files checks Application Support, Caches, Containers, Preferences, Saved Application State, HTTPStorages, and LaunchAgents for reverse-DNS entries with no matching installed app."
+                helpText: "Standard scan checks Application Support, Caches, Containers, Preferences, Saved Application State, HTTPStorages, and LaunchAgents for reverse-DNS entries with no matching installed app. Enable Deep scan to also check plain app-named folders in Application Support and Caches (like leftover 'Arc' folders from dragged-to-Trash apps)."
             ) {
+                HStack(spacing: 8) {
+                    Toggle("Deep scan (named folders)", isOn: $model.deepOrphanScan)
+                        .help("Also scan plain app-named folders in Application Support and Caches. Review items tagged 'Named Folder · Verify' before trashing.")
+                        .onChange(of: model.deepOrphanScan) { _, _ in
+                            Task { await model.scanOrphans() }
+                        }
+                    HelpInfoButton(text: "Standard mode only flags reverse-DNS bundle IDs to minimize false positives. Deep scan also catches plain app-named folders (such as ~/Library/Application Support/Arc) left behind when an app is dragged to Trash.")
+                }
                 Button("Scan Now") {
                     Task { await model.scanOrphans() }
                 }
@@ -48,8 +56,13 @@ struct OrphansView: View {
                         .labelsHidden()
 
                         VStack(alignment: .leading, spacing: 2) {
-                            Text(item.inferredIdentifier)
-                                .font(type.rowTitle)
+                            HStack(spacing: 6) {
+                                Text(item.inferredIdentifier)
+                                    .font(type.rowTitle)
+                                if item.isNamedFolderMatch {
+                                    BadgePill(text: "Named Folder · Verify", tint: .orange)
+                                }
+                            }
                             Text("\(item.category.rawValue) · \(item.url.path)")
                                 .font(type.subtitle)
                                 .foregroundStyle(AppTheme.secondaryText(colorScheme))

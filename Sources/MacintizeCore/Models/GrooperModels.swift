@@ -99,6 +99,7 @@ public struct GrooperBrowserProfile: Identifiable, Hashable, Codable, Sendable {
     public let bookmarksURL: URL
     public let hasLevelDB: Bool
     public let hasBookmarks: Bool
+    public let isBrowserInstalled: Bool
     public var isBrowserRunning: Bool
 
     public var fullLabel: String {
@@ -114,6 +115,7 @@ public struct GrooperBrowserProfile: Identifiable, Hashable, Codable, Sendable {
         bookmarksURL: URL,
         hasLevelDB: Bool,
         hasBookmarks: Bool,
+        isBrowserInstalled: Bool = true,
         isBrowserRunning: Bool = false
     ) {
         self.id = profileURL.standardizedFileURL.path
@@ -125,6 +127,7 @@ public struct GrooperBrowserProfile: Identifiable, Hashable, Codable, Sendable {
         self.bookmarksURL = bookmarksURL.standardizedFileURL
         self.hasLevelDB = hasLevelDB
         self.hasBookmarks = hasBookmarks
+        self.isBrowserInstalled = isBrowserInstalled
         self.isBrowserRunning = isBrowserRunning
     }
 }

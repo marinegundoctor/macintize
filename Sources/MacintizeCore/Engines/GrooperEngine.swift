@@ -8,7 +8,33 @@ public enum GrooperEngine {
 
     // MARK: - Browser & Profile Discovery
 
-    public static func discoverProfiles(homeDirectory: URL = SystemPaths.homeDirectory) -> [GrooperBrowserProfile] {
+    public static func isBrowserInstalled(
+        _ browser: ChromiumBrowserKind,
+        homeDirectory: URL = SystemPaths.homeDirectory
+    ) -> Bool {
+        if browser == .custom { return true }
+        let fm = FileManager.default
+        if !browser.appBundleName.isEmpty {
+            let candidates = [
+                URL(fileURLWithPath: "/Applications").appendingPathComponent(browser.appBundleName),
+                homeDirectory.appendingPathComponent("Applications").appendingPathComponent(browser.appBundleName),
+                URL(fileURLWithPath: "/System/Applications").appendingPathComponent(browser.appBundleName)
+            ]
+            if candidates.contains(where: { fm.fileExists(atPath: $0.path) }) {
+                return true
+            }
+        }
+        if !browser.bundleIdentifier.isEmpty,
+           NSWorkspace.shared.urlForApplication(withBundleIdentifier: browser.bundleIdentifier) != nil {
+            return true
+        }
+        return false
+    }
+
+    public static func discoverProfiles(
+        homeDirectory: URL = SystemPaths.homeDirectory,
+        includeUninstalled: Bool = false
+    ) -> [GrooperBrowserProfile] {
         let fm = FileManager.default
         let appSupport = homeDirectory.appendingPathComponent("Library/Application Support", isDirectory: true)
         var profiles: [GrooperBrowserProfile] = []
@@ -16,6 +42,11 @@ public enum GrooperEngine {
         for browser in ChromiumBrowserKind.discoverableCases {
             let baseURL = appSupport.appendingPathComponent(browser.applicationSupportSubpath, isDirectory: true)
             guard fm.fileExists(atPath: baseURL.path) else { continue }
+
+            let installed = isBrowserInstalled(browser, homeDirectory: homeDirectory)
+            if !includeUninstalled && !installed {
+                continue
+            }
 
             let running = isBrowserRunning(browser)
             let profileNames = loadLocalStateProfileNames(from: baseURL.appendingPathComponent("Local State"))
@@ -50,6 +81,7 @@ public enum GrooperEngine {
                     bookmarksURL: bookmarksURL,
                     hasLevelDB: hasLevelDB,
                     hasBookmarks: hasBookmarks,
+                    isBrowserInstalled: installed,
                     isBrowserRunning: running
                 ))
             }

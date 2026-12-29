@@ -179,6 +179,7 @@ public struct OrphanItem: Identifiable, Hashable, Codable, Sendable {
     public let sizeBytes: Int64
     public let lastModified: Date?
     public let requiresElevation: Bool
+    public let isNamedFolderMatch: Bool
 
     public init(
         url: URL,
@@ -186,7 +187,8 @@ public struct OrphanItem: Identifiable, Hashable, Codable, Sendable {
         inferredIdentifier: String,
         sizeBytes: Int64,
         lastModified: Date?,
-        requiresElevation: Bool
+        requiresElevation: Bool,
+        isNamedFolderMatch: Bool = false
     ) {
         self.id = url.path
         self.url = url
@@ -195,6 +197,7 @@ public struct OrphanItem: Identifiable, Hashable, Codable, Sendable {
         self.sizeBytes = sizeBytes
         self.lastModified = lastModified
         self.requiresElevation = requiresElevation
+        self.isNamedFolderMatch = isNamedFolderMatch
     }
 }
 
