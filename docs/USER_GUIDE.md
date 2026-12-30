@@ -49,7 +49,7 @@ Click the bottom-left status dot (**Limited Access** / **Full Disk Access**) or 
 
 1. Open **System Settings → Privacy & Security → Full Disk Access**.
 2. Toggle **macintize** **ON**.
-3. Accept macOS's **Quit & Reopen** prompt—the status dot should turn **green**.
+3. Accept macOS's **Quit & Reopen** prompt; the status dot should turn **green**.
 
 > **If the dot fails to turn green after an update:** Because ad-hoc builds have no Team ID certificate, macOS ties Full Disk Access to each build's hash. Select `macintize`, click **`−`** to remove the old entry, click **`+`** to re-add `/Applications/macintize.app`, then reopen.
 
@@ -65,11 +65,11 @@ Click the bottom-left status dot (**Limited Access** / **Full Disk Access**) or 
 
 ## Applications & Match Modes
 
-**Applications (`⌘2`)** scans `/Applications`, `/Applications/Setapp`, and `~/Applications`. You can filter by architecture, install source (App Store, Homebrew, Direct), or running state—or drag any `.app` bundle onto the window.
+**Applications (`⌘2`)** scans `/Applications`, `/Applications/Setapp`, and `~/Applications`. You can filter by architecture, install source (App Store, Homebrew, Direct), or running state, or drag any `.app` bundle onto the window.
 
-- **Strict** — Exact bundle ID, sandbox container metadata, and App Group entitlements only.
-- **Balanced** — Also checks exact app names (4+ chars) in standard `Library` folders.
-- **Deep** — Adds vendor/product prefix heuristics (unchecked by default for safety).
+- **Strict:** Exact bundle ID, sandbox container metadata, and App Group entitlements only.
+- **Balanced:** Also checks exact app names (4+ chars) in standard `Library` folders.
+- **Deep:** Adds vendor/product prefix heuristics (unchecked by default for safety).
 
 ![Applications and Match Modes](images/applications.png)
 
@@ -114,7 +114,7 @@ Choose **Keep Original** or **Move Original to Trash** (only runs after the arch
 - **Low Impact (Green):** Local compile cache or already-installed downloads; minimal rebuild cost.
 - **Rebuilds / Re-fetches (Blue):** Safe to trash; next build or install re-compiles or re-downloads packages.
 - **Large Re-download (Orange):** Multi-GB re-extraction or download (e.g., `iOS DeviceSupport`, `Simulator Caches`, `pnpm Store`).
-- **Caution — Not Rebuildable (Red):** `Xcode — Archives` stores signed `.xcarchive` bundles and crash-symbolication `dSYM`s that cannot be regenerated once deleted.
+- **Caution: Not Rebuildable (Red):** `Xcode Archives` stores signed `.xcarchive` bundles and crash-symbolication `dSYM`s that cannot be regenerated once deleted.
 
 Click **`ⓘ`** on any row for details, or click **`Subfolders`** to inspect entry sizes and ages, use **`Select > 90 Days Old`**, and selectively move stale folders to Trash.
 
@@ -175,7 +175,7 @@ Every removal moves files into `~/.Trash/macintize-<Name>-<Timestamp>/` and logs
 - Lets you expand **Inspect exact metadata sent** before analyzing.
 
 ### Supported Providers
-- **Apple Intelligence (On-Device)** — Uses Apple's `FoundationModels` framework (`guardrails: .permissiveContentTransformations`) with zero API key or internet connection.
+- **Apple Intelligence (On-Device):** Uses Apple's `FoundationModels` framework (`guardrails: .permissiveContentTransformations`) with zero API key or internet connection.
 - **Google Gemini**, **OpenAI (GPT-6)**, **Anthropic (Claude 5.x)**, **Perplexity (Orchestrator API)**, **OpenRouter**, **Groq**, **Together AI**, **Mistral AI**, and **DeepInfra**.
 - **Local Server (Ollama / LM Studio / MLX)** (loopback HTTP only, no API key needed) and **Custom OpenAI-Compatible** HTTPS endpoints.
 
