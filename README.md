@@ -8,7 +8,7 @@
 
 A fast, open-source macOS app cleaner, uninstaller, and system maintenance utility built from scratch in **Swift 6** for **Apple Silicon (`arm64`)** and **macOS 26+**.
 
-Created as a modern, actively maintained alternative to older cleaners (like Pearcleaner and AppCleaner), **macintize** focuses on speed, safety, and auditability using **100% original code, no third-party dependencies, and no Apple private frameworks**. MIT license.
+Created as a modern, actively maintained alternative to older cleaners, **macintize** focuses on speed, safety, and auditability using **100% original code, no third-party dependencies, and no Apple private frameworks**. MIT license.
 
 <p align="center">
   <img src="docs/images/disk-sunburst.png" alt="macintize Disk Space Visualizer Sunburst scanning 2.1M+ files in under 20 seconds" width="880">
