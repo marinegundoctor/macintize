@@ -2070,6 +2070,18 @@ final class AppViewModel {
         forcedPostAction: DiskCompressionPostAction? = nil
     ) {
         let canTrash = isDiskPathSelectable(url.path)
+
+        // Cloud-only (dataless) items would be downloaded by the archiver — refuse up front using the scan data.
+        if let node = diskScanResult?.root.node(atPath: PathSafetyPolicy.normalizePath(url.path)),
+           node.cloudOnlyFileCount > 0 {
+            setStatus(
+                DiskCompressionError.cloudOnlyContent(name: name, count: node.cloudOnlyFileCount).localizedDescription,
+                isError: true,
+                section: .diskSpace
+            )
+            return
+        }
+
         let target = DiskCompressionTarget(
             id: url.path,
             url: url,

@@ -91,6 +91,9 @@ Open **Settings (`⌘,`) → General → Integrations** to toggle:
 ### Top 50 Largest Files & File Inspector
 Switch to **Top 50 Files** for a dedicated inspector with native file icons, full paths, modified dates, **Show in Treemap / Sunburst** jump buttons, Quick Look, Reveal in Finder, **Ask AI Advisor**, **Compress…**, and clickable **Storage by File Type** filter chips.
 
+### Cloud-Only Files (iCloud, OneDrive, Google Drive, Dropbox)
+Files that live only in the cloud (shown by macOS as "dataless" placeholders) use no local space, so macintize **never downloads them**. They are badged **Cloud Only** in the file list, folders show an **N cloud-only** note, and file counts are split (for example `1,231 local · 12 cloud-only`). Quick Look and **Compress** are disabled/refused for cloud-only items because they would force macOS to download the file first. Remote `~/Library/CloudStorage` providers are skipped entirely during scans.
+
 ### Built-In Compression Context Menu
 Right-click any file or folder in **Disk Space** (or click **Compress…** in the Top 50 Inspector) to create an archive using exclusively Apple's built-in tools:
 - **ZIP (macOS Native)** via `/usr/bin/ditto` (preserves macOS metadata and resource forks)

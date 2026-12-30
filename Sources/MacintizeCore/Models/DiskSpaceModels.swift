@@ -129,7 +129,11 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
     public let name: String
     public let path: String
     public let sizeBytes: Int64
+    /// Total files counted under this node (local + cloud-only).
     public let fileCount: Int
+    /// Files under this node that are cloud-only placeholders (`UF_DATALESS`: iCloud, OneDrive, etc.).
+    /// They occupy ~0 bytes locally and are never downloaded by macintize.
+    public let cloudOnlyFileCount: Int
     public let isDirectory: Bool
     public let isPackage: Bool
     public let isAggregatedGroup: Bool
@@ -137,6 +141,12 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
     public let children: [DiskNode]
 
     public var url: URL { URL(fileURLWithPath: path) }
+
+    /// Files whose contents are actually stored on this Mac.
+    public var localFileCount: Int { max(0, fileCount - cloudOnlyFileCount) }
+
+    /// True for a single cloud-only (dataless) file leaf.
+    public var isCloudOnlyFile: Bool { !isDirectory && !isAggregatedGroup && cloudOnlyFileCount > 0 }
 
     public init(
         id: String? = nil,
@@ -148,13 +158,15 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
         isPackage: Bool,
         isAggregatedGroup: Bool = false,
         category: DiskFileCategory,
-        children: [DiskNode] = []
+        children: [DiskNode] = [],
+        cloudOnlyFileCount: Int = 0
     ) {
         self.id = id ?? path
         self.name = name
         self.path = path
         self.sizeBytes = sizeBytes
         self.fileCount = fileCount
+        self.cloudOnlyFileCount = min(max(0, cloudOnlyFileCount), max(0, fileCount))
         self.isDirectory = isDirectory
         self.isPackage = isPackage
         self.isAggregatedGroup = isAggregatedGroup
@@ -208,15 +220,18 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
         newChildren.reserveCapacity(children.count)
         var removedBytesSum: Int64 = 0
         var removedFilesSum = 0
+        var removedCloudSum = 0
 
         for child in children {
             if let updated = child.removing(paths: removedPaths) {
                 removedBytesSum += max(0, child.sizeBytes - updated.sizeBytes)
                 removedFilesSum += max(0, child.fileCount - updated.fileCount)
+                removedCloudSum += max(0, child.cloudOnlyFileCount - updated.cloudOnlyFileCount)
                 newChildren.append(updated)
             } else {
                 removedBytesSum += child.sizeBytes
                 removedFilesSum += child.fileCount
+                removedCloudSum += child.cloudOnlyFileCount
             }
         }
 
@@ -234,7 +249,8 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
             isPackage: isPackage,
             isAggregatedGroup: isAggregatedGroup,
             category: category,
-            children: newChildren
+            children: newChildren,
+            cloudOnlyFileCount: max(0, cloudOnlyFileCount - removedCloudSum)
         )
     }
 
@@ -249,11 +265,13 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
             newChildren.reserveCapacity(children.count + 1)
             var existingBytes: Int64 = 0
             var existingFiles = 0
+            var existingCloud = 0
 
             for child in children {
                 if !child.isAggregatedGroup && PathSafetyPolicy.normalizePath(child.path) == PathSafetyPolicy.normalizePath(newNode.path) {
                     existingBytes += child.sizeBytes
                     existingFiles += child.fileCount
+                    existingCloud += child.cloudOnlyFileCount
                 } else {
                     newChildren.append(child)
                 }
@@ -269,6 +287,7 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
 
             let deltaBytes = newNode.sizeBytes - existingBytes
             let deltaFiles = newNode.fileCount - existingFiles
+            let deltaCloud = newNode.cloudOnlyFileCount - existingCloud
             return DiskNode(
                 id: id,
                 name: name,
@@ -279,7 +298,8 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
                 isPackage: isPackage,
                 isAggregatedGroup: isAggregatedGroup,
                 category: category,
-                children: newChildren
+                children: newChildren,
+                cloudOnlyFileCount: max(0, cloudOnlyFileCount + deltaCloud)
             )
         }
 
@@ -291,6 +311,7 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
         newChildren.reserveCapacity(children.count)
         var deltaBytes: Int64 = 0
         var deltaFiles = 0
+        var deltaCloud = 0
         var modified = false
 
         for child in children {
@@ -300,6 +321,7 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
                 let updated = child.inserting(child: newNode, intoDirectoryAt: normalizedParent)
                 deltaBytes += updated.sizeBytes - child.sizeBytes
                 deltaFiles += updated.fileCount - child.fileCount
+                deltaCloud += updated.cloudOnlyFileCount - child.cloudOnlyFileCount
                 newChildren.append(updated)
                 modified = true
             } else {
@@ -325,7 +347,8 @@ public struct DiskNode: Identifiable, Codable, Sendable, Equatable {
             isPackage: isPackage,
             isAggregatedGroup: isAggregatedGroup,
             category: category,
-            children: newChildren
+            children: newChildren,
+            cloudOnlyFileCount: max(0, cloudOnlyFileCount + deltaCloud)
         )
     }
 }

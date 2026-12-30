@@ -164,6 +164,14 @@ struct DiskSpaceView: View {
         }
     }
 
+    /// "1,231 local · 12 cloud-only" when cloud placeholders exist, else "1,243 files".
+    static func fileCountText(for node: DiskNode) -> String {
+        if node.cloudOnlyFileCount > 0 {
+            return "\(node.localFileCount.formatted()) local · \(node.cloudOnlyFileCount.formatted()) cloud-only"
+        }
+        return "\(node.fileCount.formatted()) files"
+    }
+
     private var targetMenu: some View {
         Menu {
             presetButton(title: "Home (~)", url: SystemPaths.homeDirectory, icon: "house")
@@ -250,7 +258,7 @@ struct DiskSpaceView: View {
             Spacer()
 
             if let result = model.diskScanResult {
-                Text(String(format: "%@ files · %.1fs", result.totalFiles.formatted(), result.elapsedSeconds))
+                Text("\(DiskSpaceView.fileCountText(for: result.root)) · \(String(format: "%.1fs", result.elapsedSeconds))")
                     .font(.caption2)
                     .foregroundStyle(.tertiary)
                     .monospacedDigit()
@@ -516,9 +524,10 @@ struct DiskSpaceView: View {
                         .font(.caption)
                         .foregroundStyle(.secondary)
                     Spacer()
-                    Text("\(focus.fileCount.formatted()) files")
+                    Text(DiskSpaceView.fileCountText(for: focus))
                         .font(.caption.monospacedDigit())
                         .foregroundStyle(.tertiary)
+                        .help("Cloud-only files (iCloud, OneDrive, etc.) are placeholders that use no local space. macintize never downloads them.")
                 }
             }
 
@@ -644,9 +653,22 @@ struct DiskSpaceView: View {
                         .font(.callout.weight(isHovered ? .semibold : .regular))
                         .lineLimit(1)
                         .truncationMode(.middle)
+                    if child.isCloudOnlyFile {
+                        BadgePill(text: "Cloud Only", tint: .cyan)
+                            .fixedSize()
+                            .help("Stored in the cloud (iCloud, OneDrive, etc.) and not downloaded to this Mac. Uses no local space; macintize never downloads it.")
+                    } else if child.cloudOnlyFileCount > 0 && !child.isAggregatedGroup {
+                        Label("\(child.cloudOnlyFileCount.formatted()) cloud-only", systemImage: "icloud")
+                            .font(.caption2)
+                            .foregroundStyle(.cyan)
+                            .labelStyle(.titleAndIcon)
+                            .fixedSize()
+                            .help("\(child.cloudOnlyFileCount.formatted()) of the \(child.fileCount.formatted()) files in this folder are cloud-only placeholders that use no local space.")
+                    }
                     Spacer(minLength: 4)
-                    Text(Formatting.byteString(child.sizeBytes))
+                    Text(child.isCloudOnlyFile ? "Cloud only" : Formatting.byteString(child.sizeBytes))
                         .font(.caption.weight(.medium).monospacedDigit())
+                        .foregroundStyle(child.isCloudOnlyFile ? .secondary : .primary)
                 }
                 HStack(spacing: 6) {
                     GeometryReader { geo in
@@ -702,7 +724,8 @@ struct DiskSpaceView: View {
                             .font(.caption)
                     }
                     .buttonStyle(.borderless)
-                    .help("Quick Look preview")
+                    .disabled(child.isCloudOnlyFile)
+                    .help(child.isCloudOnlyFile ? "Quick Look is disabled for cloud-only files (it would download the file)." : "Quick Look preview")
 
                     Button {
                         NSWorkspace.shared.activateFileViewerSelecting([child.url])
@@ -726,7 +749,7 @@ struct DiskSpaceView: View {
         .onTapGesture(count: 2) {
             if child.isDirectory && !child.isAggregatedGroup {
                 model.drillIntoDiskNode(child)
-            } else if !child.isAggregatedGroup {
+            } else if !child.isAggregatedGroup && !child.isCloudOnlyFile {
                 quickLookURL = child.url
             }
         }
@@ -747,6 +770,7 @@ struct DiskSpaceView: View {
                     model.askAIAdvisor(context: ctx)
                 }
                 Button("Quick Look") { quickLookURL = child.url }
+                    .disabled(child.isCloudOnlyFile)
                 Button("Reveal in Finder") { NSWorkspace.shared.activateFileViewerSelecting([child.url]) }
                 Divider()
                 Menu("Compress") {
@@ -1546,9 +1570,12 @@ private struct SunburstChartView: View {
                             .font(.caption2)
                             .foregroundStyle(Color.accentColor)
                     } else {
-                        Text("\(focusNode.fileCount.formatted()) files")
+                        Text(focusNode.cloudOnlyFileCount > 0
+                             ? "\(focusNode.localFileCount.formatted()) local · \(focusNode.cloudOnlyFileCount.formatted()) cloud"
+                             : "\(focusNode.fileCount.formatted()) files")
                             .font(.caption2.monospacedDigit())
                             .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.center)
                     }
                 }
                 .frame(width: max(80, innerRadius * 1.65))

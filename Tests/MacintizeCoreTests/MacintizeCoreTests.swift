@@ -1450,6 +1450,52 @@ struct DiagnosticsAndV31UpdatesTests {
         #expect(restored.fileCount == 2)
         #expect(restored.node(atPath: "/Users/dev/Downloads")!.children.map(\.name) == ["clip.mp4", "doc.pdf"])
     }
+
+    @Test("Cloud-only (dataless) file counts split from local counts and propagate through insert/remove")
+    func cloudOnlyFileCountSplitAndPropagation() {
+        let local = DiskNode(name: "local.txt", path: "/h/Docs/local.txt", sizeBytes: 400, fileCount: 1, isDirectory: false, isPackage: false, category: .documents)
+        let cloud = DiskNode(name: "big.mov", path: "/h/Docs/big.mov", sizeBytes: 0, fileCount: 1, isDirectory: false, isPackage: false, category: .videoAudio, cloudOnlyFileCount: 1)
+        #expect(cloud.isCloudOnlyFile)
+        #expect(!local.isCloudOnlyFile)
+
+        let docs = DiskNode(name: "Docs", path: "/h/Docs", sizeBytes: 400, fileCount: 2, isDirectory: true, isPackage: false, category: .documents, children: [local, cloud], cloudOnlyFileCount: 1)
+        let root = DiskNode(name: "h", path: "/h", sizeBytes: 400, fileCount: 2, isDirectory: true, isPackage: false, category: .other, children: [docs], cloudOnlyFileCount: 1)
+        #expect(root.localFileCount == 1)
+        #expect(root.cloudOnlyFileCount == 1)
+
+        let afterRemove = root.removing(paths: ["/h/Docs/big.mov"])!
+        #expect(afterRemove.fileCount == 1)
+        #expect(afterRemove.cloudOnlyFileCount == 0)
+
+        let reinserted = afterRemove.inserting(child: cloud, intoDirectoryAt: "/h/Docs")
+        #expect(reinserted.fileCount == 2)
+        #expect(reinserted.cloudOnlyFileCount == 1)
+        #expect(reinserted.localFileCount == 1)
+
+        // Cloud count can never exceed total file count.
+        let clamped = DiskNode(name: "x", path: "/x", sizeBytes: 0, fileCount: 2, isDirectory: true, isPackage: false, category: .other, cloudOnlyFileCount: 99)
+        #expect(clamped.cloudOnlyFileCount == 2)
+    }
+
+    @Test("DiskCompressionEngine reports zero cloud-only items for normal local files and has a clear refusal message")
+    func compressionCloudOnlyGuard() throws {
+        let fm = FileManager.default
+        let root = fm.temporaryDirectory.appendingPathComponent("macintize-cloud-guard-\(UUID().uuidString)", isDirectory: true)
+        let folder = root.appendingPathComponent("Folder", isDirectory: true)
+        try fm.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? fm.removeItem(at: root) }
+        let file = folder.appendingPathComponent("a.txt")
+        try Data("hello".utf8).write(to: file)
+
+        #expect(DiskCompressionEngine.cloudOnlyFileCount(at: file) == 0)
+        #expect(DiskCompressionEngine.cloudOnlyFileCount(at: folder) == 0)
+        #expect(DiskCompressionEngine.cloudOnlyFileCount(at: root.appendingPathComponent("missing")) == 0)
+
+        let message = DiskCompressionError.cloudOnlyContent(name: "Movie.mov", count: 3).localizedDescription
+        #expect(message.contains("Movie.mov"))
+        #expect(message.contains("cloud-only"))
+        #expect(message.contains("download"))
+    }
 }
 
 private extension Data {

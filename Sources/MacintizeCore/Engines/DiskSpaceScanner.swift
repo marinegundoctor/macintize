@@ -405,8 +405,12 @@ public enum DiskSpaceScanner {
             }
         }
 
+        // Cloud-only placeholders (UF_DATALESS: iCloud Drive, OneDrive, etc.) hold no local data.
+        // Stat never hydrates them; we count them separately and never read their contents.
+        let isCloudOnly = (st.st_flags & ufDatalessFlag) != 0
+
         var size = max(Int64(0), Int64(st.st_blocks) * 512)
-        if size == 0 && st.st_size > 0 && (st.st_flags & ufDatalessFlag) == 0 {
+        if size == 0 && st.st_size > 0 && !isCloudOnly {
             size = Int64(st.st_size)
         }
 
@@ -433,7 +437,8 @@ public enum DiskSpaceScanner {
             isDirectory: false,
             isPackage: false,
             category: category,
-            children: []
+            children: [],
+            cloudOnlyFileCount: isCloudOnly ? 1 : 0
         )
     }
 
@@ -449,11 +454,13 @@ public enum DiskSpaceScanner {
 
         var totalBytes: Int64 = 0
         var totalFiles = 0
+        var totalCloudOnly = 0
         var categoryTotals: [DiskFileCategory: Int64] = [:]
 
         for child in sorted {
             totalBytes += child.sizeBytes
             totalFiles += child.fileCount
+            totalCloudOnly += child.cloudOnlyFileCount
             if child.category != .other {
                 categoryTotals[child.category, default: 0] += child.sizeBytes
             }
@@ -473,6 +480,7 @@ public enum DiskSpaceScanner {
             let tail = sorted.dropFirst(maxChildren)
             let tailBytes = tail.reduce(Int64(0)) { $0 + $1.sizeBytes }
             let tailFiles = tail.reduce(0) { $0 + $1.fileCount }
+            let tailCloud = tail.reduce(0) { $0 + $1.cloudOnlyFileCount }
             finalChildren = head
             if tailBytes > 0 || tailFiles > 0 {
                 finalChildren.append(
@@ -486,7 +494,8 @@ public enum DiskSpaceScanner {
                         isPackage: false,
                         isAggregatedGroup: true,
                         category: .other,
-                        children: []
+                        children: [],
+                        cloudOnlyFileCount: tailCloud
                     )
                 )
             }
@@ -502,7 +511,8 @@ public enum DiskSpaceScanner {
             isDirectory: true,
             isPackage: isPackage,
             category: category,
-            children: finalChildren
+            children: finalChildren,
+            cloudOnlyFileCount: totalCloudOnly
         )
     }
 
@@ -702,6 +712,7 @@ public enum DiskCompressionError: LocalizedError, Sendable {
     case parentNotWritable(String)
     case commandFailed(String)
     case archiveVerificationFailed(String)
+    case cloudOnlyContent(name: String, count: Int)
 
     public var errorDescription: String? {
         switch self {
@@ -713,6 +724,10 @@ public enum DiskCompressionError: LocalizedError, Sendable {
             return "Compression failed: \(detail)"
         case .archiveVerificationFailed(let path):
             return "The archive could not be verified at \(path). The original item was left untouched."
+        case .cloudOnlyContent(let name, let count):
+            let countText = count >= DiskCompressionEngine.cloudScanLimit ? "\(count)+" : "\(count)"
+            let what = count == 1 ? "is or contains a cloud-only item" : "contains \(countText) cloud-only items"
+            return "\"\(name)\" \(what) (iCloud, OneDrive, Google Drive, Dropbox, etc.) that isn't downloaded to this Mac. Compressing it would force macOS to download everything first, so macintize skipped it. Download it in Finder (or choose Download Now) and try again."
         }
     }
 }
@@ -720,6 +735,40 @@ public enum DiskCompressionError: LocalizedError, Sendable {
 /// Compresses files and folders using exclusively Apple's built-in macOS command-line tools
 /// (`/usr/bin/ditto`, `/usr/bin/zip`, `/usr/bin/aa`, `/usr/bin/tar`) — zero third-party binaries.
 public enum DiskCompressionEngine {
+    /// Upper bound when counting cloud-only entries (we only need to know "some", not an exact huge number).
+    public static let cloudScanLimit = 1000
+
+    /// Counts cloud-only (`UF_DATALESS`) regular files at or below `url` using `lstat`, which never hydrates them.
+    public static func cloudOnlyFileCount(at url: URL, limit: Int = cloudScanLimit) -> Int {
+        let datalessFlag: UInt32 = 0x4000_0000
+        var st = stat()
+        guard lstat(url.path, &st) == 0 else { return 0 }
+        if (st.st_mode & S_IFMT) == S_IFREG {
+            return (st.st_flags & datalessFlag) != 0 ? 1 : 0
+        }
+        guard (st.st_mode & S_IFMT) == S_IFDIR else { return 0 }
+
+        guard let enumerator = FileManager.default.enumerator(
+            at: url,
+            includingPropertiesForKeys: nil,
+            options: []
+        ) else { return 0 }
+
+        var count = 0
+        for case let fileURL as URL in enumerator {
+            var child = stat()
+            guard lstat(fileURL.path, &child) == 0 else { continue }
+            let type = child.st_mode & S_IFMT
+            if type == S_IFLNK { enumerator.skipDescendants(); continue }
+            if (child.st_flags & datalessFlag) != 0 {
+                if type == S_IFDIR { enumerator.skipDescendants() }
+                count += 1
+                if count >= limit { return count }
+            }
+        }
+        return count
+    }
+
     public static func uniqueArchiveURL(
         for sourceURL: URL,
         method: DiskCompressionMethod,
@@ -765,6 +814,12 @@ public enum DiskCompressionEngine {
 
         guard fm.isWritableFile(atPath: parentDir.path) else {
             throw DiskCompressionError.parentNotWritable(parentDir.path)
+        }
+
+        // Refuse to compress cloud-only placeholders: reading them would silently download from iCloud/OneDrive/etc.
+        let cloudOnly = cloudOnlyFileCount(at: standardized)
+        if cloudOnly > 0 {
+            throw DiskCompressionError.cloudOnlyContent(name: sourceName, count: cloudOnly)
         }
 
         let originalBytes = AppInventoryScanner.allocatedSize(of: standardized)
