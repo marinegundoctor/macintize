@@ -2,6 +2,8 @@
 
 Thank you for your interest in contributing to **macintize**! Bug reports, feature ideas, documentation improvements, and pull requests are all welcome.
 
+For full build instructions, release packaging, Developer ID signing, security architecture details, and bundle identifiers, see [docs/DEVELOPMENT.md](docs/DEVELOPMENT.md).
+
 ## Project Standards
 
 - **License:** All contributions are licensed under the [MIT License](LICENSE).
