@@ -4,6 +4,9 @@ This roadmap tracks planned features and polish for **macintize**. Priorities ma
 
 ## Planned Features
 
+- [ ] **Local AI Model Manager & APFS Deduplicator**  
+  Discover, inspect, and safely clean up local AI model weights across recognized sources (Hugging Face Hub, Ollama, oMLX / MLX, LM Studio, Jan, GPT4All, Draw Things, `llama.cpp`, and more) plus user-added custom folders. Flag duplicate models (exact duplicates and multi-format copies like GGUF vs. MLX) and reclaim space safely using macOS **APFS copy-on-write file cloning (`clonefile`)** so multiple apps share the same physical blocks on disk without symlink or sandbox breakage.
+
 Have an idea for what should come next? Open a [GitHub Issue](https://github.com/marinegundoctor/macintize/issues) or start a PR!
 
 ## Distribution & Signing (Pending Apple Developer Program)
