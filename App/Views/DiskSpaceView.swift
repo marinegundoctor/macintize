@@ -53,6 +53,7 @@ private enum DiskFolderPalette {
 
 struct DiskSpaceView: View {
     @Bindable var model: AppViewModel
+    @Environment(\.colorScheme) private var colorScheme
     @State private var quickLookURL: URL?
     @State private var confirmTrash = false
     @State private var isDropTargeted = false
@@ -251,7 +252,7 @@ struct DiskSpaceView: View {
 
             Text("\(Formatting.byteString(volume.usedBytes)) used · \(Formatting.byteString(volume.availableBytes)) available of \(Formatting.byteString(volume.totalBytes))")
                 .font(.caption)
-                .foregroundStyle(.secondary)
+                .foregroundStyle(AppTheme.secondaryText(colorScheme))
                 .monospacedDigit()
                 .lineLimit(1)
 
@@ -259,8 +260,8 @@ struct DiskSpaceView: View {
 
             if let result = model.diskScanResult {
                 Text("\(DiskSpaceView.fileCountText(for: result.root)) · \(String(format: "%.1fs", result.elapsedSeconds))")
-                    .font(.caption2)
-                    .foregroundStyle(.tertiary)
+                    .font(.caption)
+                    .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     .monospacedDigit()
             }
         }
@@ -522,11 +523,11 @@ struct DiskSpaceView: View {
                 } else {
                     Text("Hover an arc or tile to inspect · Click any folder to drill down")
                         .font(.caption)
-                        .foregroundStyle(.secondary)
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
                     Spacer()
                     Text(DiskSpaceView.fileCountText(for: focus))
                         .font(.caption.monospacedDigit())
-                        .foregroundStyle(.tertiary)
+                        .foregroundStyle(AppTheme.secondaryText(colorScheme))
                         .help("Cloud-only files (iCloud, OneDrive, etc.) are placeholders that use no local space. macintize never downloads them.")
                 }
             }
